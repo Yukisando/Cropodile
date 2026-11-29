@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>Cropodile</AssemblyName>
+    <RootNamespace>Cropodile</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationIcon>Assets\Cropodile.ico</ApplicationIcon>
+
+    <Product>Cropodile</Product>
+    <AssemblyTitle>Cropodile</AssemblyTitle>
+    <Description>Screenshots for Windows that get mixed-DPI multi-monitor setups right</Description>
+    <Company>ColdSnap</Company>
+    <Authors>ColdSnap</Authors>
+    <Copyright>Copyright © ColdSnap</Copyright>
+    <Version>1.0.0</Version>
+
+    <!-- No PDB, no local paths baked into the binary -->
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="tests/**;tools/**" />
+    <EmbeddedResource Include="Assets\Cropodile.ico" LogicalName="Cropodile.ico" />
+    <EmbeddedResource Include="Assets\Cooldown-Regular.ttf" LogicalName="Cooldown-Regular.ttf" />
+    <EmbeddedResource Include="Assets\Cooldown-SemiBold.ttf" LogicalName="Cooldown-SemiBold.ttf" />
+  </ItemGroup>
+
+  <!-- dotnet publish -c Release -r win-x64 produces a single self-contained exe -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+</Project>

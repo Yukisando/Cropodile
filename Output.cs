@@ -1,0 +1,117 @@
+using System.Diagnostics;
+using System.Drawing.Imaging;
+using System.Media;
+using System.Security.Cryptography;
+
+namespace Cropodile;
+
+// What happens to a capture: PNG file, clipboard, sound.
+static class Output
+{
+    const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+    public static string DefaultFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
+
+    // Like ShareX's default: "firefox_65t96uufnH.png" with the app prefix, "65t96uufnH.png" without.
+    public static string FileName(string app, bool appPrefix)
+    {
+        var rand = RandomNumberGenerator.GetString(Alphabet, 10);
+        var clean = new string([.. app.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')]).Trim('.');
+        return appPrefix && clean.Length > 0 ? $"{clean}_{rand}.png" : $"{rand}.png";
+    }
+
+    // Saves the PNG and returns its path. Throws with a readable message when the folder cannot be written.
+    public static string Save(Bitmap img, string folder, string app, bool appPrefix)
+    {
+        Directory.CreateDirectory(folder);
+        string path;
+        do path = Path.Combine(folder, FileName(app, appPrefix)); while (File.Exists(path));
+        img.Save(path, ImageFormat.Png);
+        return path;
+    }
+
+    // A copy for the toast to open when saving is off.
+    public static string SaveTemp(Bitmap img, string app)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "Cropodile");
+        Directory.CreateDirectory(dir);
+        foreach (var old in Directory.EnumerateFiles(dir, "*.png"))
+            try { if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-1)) File.Delete(old); } catch { }
+        return Save(img, dir, app, true);
+    }
+
+    // PNG (keeps transparency, used by browsers, Discord, Office) plus a plain bitmap for older apps.
+    public static void CopyToClipboard(Bitmap img)
+    {
+        var data = new DataObject();
+        var png = new MemoryStream();
+        img.Save(png, ImageFormat.Png);
+        data.SetData("PNG", false, png);
+        data.SetImage(img);
+        Clipboard.SetDataObject(data, true, 10, 100);
+    }
+
+    public static void Open(string path)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); } catch { }
+    }
+
+    public static void ShowInFolder(string path)
+    {
+        try
+        {
+            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            Process.Start(new ProcessStartInfo(explorer) { ArgumentList = { "/select,", path }, UseShellExecute = false })?.Dispose();
+        }
+        catch { }
+    }
+
+    public static void OpenFolder(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true })?.Dispose();
+        }
+        catch { }
+    }
+
+    // ---- the capture sound: a short, soft "snap" (a click with a quick low body), made in code ----
+
+    static readonly Lazy<SoundPlayer> Snap = new(() =>
+    {
+        var p = new SoundPlayer(new MemoryStream(SnapWav()));
+        try { p.Load(); } catch { }
+        return p;
+    });
+
+    public static void PlaySnap()
+    {
+        try { Snap.Value.Play(); } catch { }
+    }
+
+    static byte[] SnapWav()
+    {
+        const int rate = 44100;
+        int n = rate * 110 / 1000;
+        var samples = new short[n];
+        var rng = new Random(7);
+        for (int i = 0; i < n; i++)
+        {
+            double t = i / (double)rate;
+            double click = (rng.NextDouble() * 2 - 1) * Math.Exp(-t * 900);          // the tick of the jaws
+            double body = Math.Sin(2 * Math.PI * (240 - 900 * t) * t) * Math.Exp(-t * 55); // a falling low thump
+            double second = t > 0.045 ? (rng.NextDouble() * 2 - 1) * Math.Exp(-(t - 0.045) * 1400) * 0.5 : 0;
+            double v = (click * 0.35 + body * 0.55 + second * 0.3) * 0.5;
+            samples[i] = (short)Math.Clamp(v * short.MaxValue, short.MinValue, short.MaxValue);
+        }
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write("RIFF"u8); w.Write(36 + n * 2); w.Write("WAVE"u8);
+        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write("data"u8); w.Write(n * 2);
+        foreach (var s in samples) w.Write(s);
+        return ms.ToArray();
+    }
+}

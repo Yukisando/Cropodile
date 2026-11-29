@@ -1,0 +1,132 @@
+<img src="Assets/icon.png" width="96" alt="" align="right">
+
+# Cropodile
+
+A tiny tray app for screenshots on Windows. Press a hotkey, drag a rectangle anywhere (across
+screens too) or click a window, and it snaps: the image goes to the clipboard and into a PNG.
+No install, no account, no upload: one `.exe`.
+
+Made for setups with **monitors at different scaling**, for example a 4K screen at 150% next to a
+1440p screen at 100%. Cropodile works in real screen pixels everywhere, so what you select is
+exactly what you get, on every monitor and across them.
+
+## Download
+
+Get `Cropodile.exe` from the [latest release](https://github.com/Yukisando/Cropodile/releases/latest).
+It is a single self-contained file (no .NET install needed). Put it in a folder you own, for
+example `Documents\Apps`, so it can update itself.
+
+The exe is not code-signed, so Windows SmartScreen may say "Windows protected your PC" the first
+time: click **More info**, then **Run anyway**. The source is all in this repo if you prefer to
+build it yourself (see below).
+
+## Setup
+
+1. Run `Cropodile.exe`. It lives in the tray (a coral square with crop corners).
+2. If you used ShareX (or another screenshot tool) with the same hotkeys, close it or turn its
+   hotkeys off: only one app can own a hotkey. Cropodile tells you when a hotkey is taken.
+3. Double-click the tray icon to open **Settings**, and turn on **Start with Windows** if you
+   want it there after every sign-in.
+
+## Use
+
+| Hotkey (default) | What it does |
+|---|---|
+| **Shift+Alt+S** | Region: drag a rectangle, or click a window |
+| **Ctrl+Print Screen** | All screens, as one image |
+| **Ctrl+Shift+Alt+Print Screen** | The window in front |
+
+Change any of them in Settings: press **Record**, then the keys you want (Print Screen and Win
+combinations work). Esc cancels, Backspace turns that hotkey off.
+
+**Region capture** freezes every screen and dims it:
+
+- drag a rectangle anywhere, also from one monitor onto another;
+- or click a window to take just that window (it is highlighted under the pointer), or the
+  desktop to take that whole screen;
+- the magnifier shows the pixels under the pointer, their colour and position; arrow keys move
+  the pointer by one pixel (Shift: ten), Enter takes what is highlighted;
+- Esc or a right-click cancels.
+
+**After a capture** (each one can be turned off in Settings):
+
+- the image is copied to the clipboard (as PNG, so transparency survives, and as a plain bitmap);
+- it is saved as a PNG in your folder (default `Pictures\Screenshots`). File names start with the
+  app you captured, like ShareX: `firefox_65t96uufnH.png` (or just `65t96uufnH.png`);
+- a small preview pops up in the corner of that screen: click it to open the image, or
+  **Show in folder**. It waits while the pointer is on it;
+- a short snap sound plays.
+
+Window captures cut out just the window (no shadow), with transparent rounded corners on
+Windows 11. In a capture across monitors of different heights, the corners that belong to no
+screen are transparent.
+
+The tray menu has the three captures, **Open screenshots folder**, **Settings**, **Start with
+Windows** and **Exit**. The Settings window follows the Windows light or dark theme and your accent
+colour, and uses Cooldown Sans, ColdSnap's own typeface.
+
+### Updates
+
+Settings > Advanced settings > Updates shows your version. Cropodile checks GitHub for a newer
+release a few seconds after it starts, once a day and each time Settings opens. A new version shows
+a notification and an **Update available** badge next to Advanced settings. **Update to x.y.z**
+downloads `Cropodile.exe` from the latest release, checks its SHA-256 against the digest GitHub
+publishes, replaces the exe in place and restarts. The previous exe is kept as `Cropodile.exe.old`
+until the next start.
+
+The only thing Cropodile sends anywhere is that request for the latest release (with a
+`Cropodile/x.y.z` user agent). Screenshots never leave your PC.
+
+## Config
+
+`%APPDATA%\Cropodile\config.json`, created on first run:
+
+```json
+{
+  "RegionHotkey": "Shift+Alt+S", "FullscreenHotkey": "Ctrl+PrintScreen", "WindowHotkey": "Ctrl+Shift+Alt+PrintScreen",
+  "CopyToClipboard": true, "SaveToFile": true, "Folder": "C:\\Users\\you\\Pictures\\Screenshots", "AppNamePrefix": true,
+  "ShowToast": true, "PlaySound": true, "Magnifier": true, "Crosshair": true, "DetectWindows": true
+}
+```
+
+Hotkeys are written like `Ctrl+Shift+4` (ShareX's `S, Shift, Alt` is understood too); an empty
+string turns one off. A missing or invalid value falls back to its default. Restart Cropodile
+after editing the file by hand.
+
+## How it gets mixed scaling right
+
+- The process is Per-Monitor V2 DPI aware, so Windows reports every monitor in physical pixels,
+  including negative coordinates for a screen on the left of the main one.
+- A capture is one `BitBlt` of the whole desktop in those pixels, then a crop: nothing is ever
+  scaled.
+- The region picker opens **one overlay per monitor**, each exactly covering its monitor, instead
+  of one window stretched across monitors (which Windows gives a single scaling). The pointer is
+  read in desktop pixels, so a drag from one screen to another needs no conversion.
+- Tests in `tests/` check the crops pixel by pixel for a 4K-at-150% plus 1440p-at-100% layout, and
+  compare live crops with direct screen grabs on whatever monitors the PC has.
+
+## Coming later
+
+Screen recording to MP4 (a region or a screen, with optional system audio), quick annotation
+(arrows, boxes, text, blur) and pinning a capture on screen.
+
+## Build from source
+
+Needs the [.NET SDK](https://dotnet.microsoft.com/download) (10.0 or newer).
+
+```
+dotnet publish -c Release -r win-x64 -o publish
+```
+
+The result is `publish\Cropodile.exe`. `dotnet test tests/Cropodile.Tests` runs the tests.
+`dotnet run --project tools/Probe -- <folder>` renders the region picker, Settings and the preview
+to PNGs without taking over the screens.
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE): you may use, copy and modify Cropodile for any
+non-commercial purpose, but you may not sell it or use it commercially. This is a
+source-available license, not an OSI-approved open-source one. The embedded Cooldown Sans font
+files are under the SIL Open Font License 1.1 (see the license text inside the font files).
+
+Copyright Nathan de Castro.
