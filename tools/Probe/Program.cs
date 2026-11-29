@@ -5,6 +5,20 @@ using Cropodile.Capture;
 // Writes picker-*.png (the overlay for a few pointer/drag states on the real screens), settings-*.png and toast.png.
 ApplicationConfiguration.Initialize();
 var outDir = args[0];
+if (args.Length > 1 && args[1] == "frame")
+{
+    // The recording frame drawn over the real screen around an area of the left monitor, at 100% and 150%.
+    foreach (var s in new[] { 1f, 1.5f })
+    {
+        var area = new Rectangle(-2000, 300, 700, 450);
+        var place = Rectangle.Inflate(area, 60, 60);
+        using var bg = Snapshot.Grab(place);
+        using var frame = RecordingSession.RenderFrame(area, place, s);
+        using (var g = Graphics.FromImage(bg)) g.DrawImageUnscaled(frame, 0, 0);
+        bg.Save(Path.Combine(outDir, $"frame-{s * 100:0}.png"));
+    }
+    return;
+}
 if (args.Length > 1 && args[1] == "hdrtest")
 {
     // An HDR (scRGB FP16) swap chain showing known patches on the primary screen, captured with GDI and GpuCapture.

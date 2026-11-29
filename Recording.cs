@@ -54,22 +54,69 @@ sealed class RecordingSession : IDisposable
         _pill.Show();
     }
 
-    // A 3-pixel (at 100%) green line on each side, just outside the area.
+    // One click-through window around the area: a thin rounded outline with crop-style corner brackets (like the icon),
+    // in the brand green with a soft dark edge so it reads on light and dark content. Kept out of the video.
     void ShowFrame()
     {
-        var m = _layout.NearestMonitor(_area.Location);
-        int t = Math.Max(2, (int)Math.Round(3 * m.Scale)), gap = Math.Max(1, (int)m.Scale);
-        var a = Rectangle.Inflate(_area, gap, gap);
-        foreach (var r in new[]
+        var m = _layout.NearestMonitor(new Point(_area.X + _area.Width / 2, _area.Y + _area.Height / 2));
+        var frame = new Frame(_area, _layout.Bounds, m.Scale);
+        frame.Show();
+        frame.Draw();
+        _frame.Add(frame);
+    }
+
+    // The frame's picture for a given area, in a bitmap covering `place` (for tools/Probe too).
+    internal static Bitmap RenderFrame(Rectangle area, Rectangle place, float s)
+    {
+        var bmp = new Bitmap(place.Width, place.Height, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        // the outline sits just outside the recorded pixels
+        float gap = 3 * s, stroke = Math.Max(1.5f, 2 * s), radius = 8 * s;
+        var r = RectangleF.Inflate(new RectangleF(area.X - place.X, area.Y - place.Y, area.Width, area.Height), gap, gap);
+        using (var path = Ui.Rounded(r, radius))
         {
-            new Rectangle(a.Left - t, a.Top - t, a.Width + 2 * t, t), new Rectangle(a.Left - t, a.Bottom, a.Width + 2 * t, t),
-            new Rectangle(a.Left - t, a.Top, t, a.Height), new Rectangle(a.Right, a.Top, t, a.Height),
-        })
-        {
-            var bar = new Bar(r);
-            bar.Show();
-            _frame.Add(bar);
+            using (var shadow = new Pen(Color.FromArgb(70, 0, 0, 0), stroke + 3 * s)) g.DrawPath(shadow, path);
+            using var line = new Pen(Color.FromArgb(230, Glyph.Green), stroke);
+            g.DrawPath(line, path);
         }
+        // corner brackets: thicker, rounded, following the corner radius
+        float arm = Math.Min(28 * s, Math.Min(r.Width, r.Height) / 3), w = Math.Max(3f, 4 * s);
+        using var bracket = new Pen(Glyph.Green, w) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var bracketShadow = new Pen(Color.FromArgb(70, 0, 0, 0), w + 3 * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        foreach (var corner in Corners(r, radius, arm))
+        {
+            g.DrawPath(bracketShadow, corner);
+            g.DrawPath(bracket, corner);
+            corner.Dispose();
+        }
+        return bmp;
+    }
+
+    static IEnumerable<GraphicsPath> Corners(RectangleF r, float radius, float arm)
+    {
+        float d = radius * 2;
+        var tl = new GraphicsPath();
+        tl.AddLine(r.Left, r.Top + arm, r.Left, r.Top + radius);
+        tl.AddArc(r.Left, r.Top, d, d, 180, 90);
+        tl.AddLine(r.Left + radius, r.Top, r.Left + arm, r.Top);
+        yield return tl;
+        var tr = new GraphicsPath();
+        tr.AddLine(r.Right - arm, r.Top, r.Right - radius, r.Top);
+        tr.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+        tr.AddLine(r.Right, r.Top + radius, r.Right, r.Top + arm);
+        yield return tr;
+        var br = new GraphicsPath();
+        br.AddLine(r.Right, r.Bottom - arm, r.Right, r.Bottom - radius);
+        br.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        br.AddLine(r.Right - radius, r.Bottom, r.Right - arm, r.Bottom);
+        yield return br;
+        var bl = new GraphicsPath();
+        bl.AddLine(r.Left + arm, r.Bottom, r.Left + radius, r.Bottom);
+        bl.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+        bl.AddLine(r.Left, r.Bottom - radius, r.Left, r.Bottom - arm);
+        yield return bl;
     }
 
     public void Dispose()
@@ -131,14 +178,29 @@ sealed class RecordingSession : IDisposable
         }
     }
 
-    sealed class Bar : Overlay
+    // Per-pixel-alpha window (UpdateLayeredWindow) around the area. Its size comes from that call, so Windows' minimum
+    // window size (which made the old four-bar frame thick and uneven) never applies.
+    sealed class Frame : Overlay
     {
-        public Bar(Rectangle r) : base(r, true) { BackColor = Glyph.Green; }
+        readonly Rectangle _area;
+        readonly float _s;
 
-        protected override void OnHandleCreated(EventArgs e)
+        public Frame(Rectangle area, Rectangle desktop, float s) : base(PlaceFor(area, desktop, s), true)
         {
-            base.OnHandleCreated(e);
-            Native.SetLayeredWindowAttributes(Handle, 0, 235, 2 /* LWA_ALPHA */);
+            _area = area;
+            _s = s;
+        }
+
+        static Rectangle PlaceFor(Rectangle area, Rectangle desktop, float s)
+        {
+            int m = (int)Math.Ceiling(12 * s);
+            return Rectangle.Intersect(Rectangle.Inflate(area, m, m), desktop);
+        }
+
+        public void Draw()
+        {
+            using var bmp = RenderFrame(_area, Place, _s);
+            Layered.Present(this, bmp, Place.Location);
         }
     }
 
