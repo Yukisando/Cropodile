@@ -203,3 +203,36 @@ public class LiveScreenTests(ITestOutputHelper log)
         return bad / (double)(a.Width * a.Height);
     }
 }
+
+public class ClipPlanTests
+{
+    static readonly Rectangle Desktop = new(-2560, 0, 6400, 2160);
+
+    [Fact]
+    public void Small_areas_are_kept_at_full_size_with_even_dimensions()
+    {
+        var p = ScreenRecorder.PlanFor(new Rectangle(-2000, 300, 801, 501), Desktop);
+        Assert.Equal(new Size(800, 500), p.Output);
+        Assert.Equal(new Rectangle(-2000, 300, 800, 500), p.Capture);
+    }
+
+    [Fact]
+    public void Big_areas_are_scaled_to_about_1080p_and_stay_under_10_MB_for_15_s()
+    {
+        var p = ScreenRecorder.PlanFor(new Rectangle(0, 0, 3840, 2160), Desktop);
+        Assert.Equal(new Rectangle(0, 0, 3840, 2160), p.Capture);
+        Assert.Equal(new Size(1920, 1080), p.Output);
+        Assert.True(p.Bitrate * 15L / 8 <= 10_000_000);
+        var all = ScreenRecorder.PlanFor(Desktop, Desktop);
+        Assert.True(all.Output.Width * (long)all.Output.Height <= 1920L * 1080);
+        Assert.Equal(0, all.Output.Width % 2);
+        Assert.Equal(0, all.Output.Height % 2);
+    }
+
+    [Fact]
+    public void Tiny_areas_grow_to_64_and_stay_on_the_desktop()
+    {
+        var p = ScreenRecorder.PlanFor(new Rectangle(-2560, 0, 10, 10), Desktop);
+        Assert.Equal(new Rectangle(-2560, 0, 64, 64), p.Capture);
+    }
+}

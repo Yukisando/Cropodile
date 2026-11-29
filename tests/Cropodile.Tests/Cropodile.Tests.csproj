@@ -14,6 +14,6 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.*" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\..\Capture\Desktop.cs;..\..\Capture\Snapshot.cs;..\..\Capture\WindowInfo.cs;..\..\Hotkey.cs;..\..\Native.cs;..\..\Output.cs" />
+    <Compile Include="..\..\Capture\Desktop.cs;..\..\Capture\Snapshot.cs;..\..\Capture\WindowInfo.cs;..\..\Hotkey.cs;..\..\Native.cs;..\..\Output.cs;..\..\Capture\ScreenRecorder.cs;..\..\Capture\Mp4Writer.cs;..\..\Capture\LoopbackAudio.cs" />
   </ItemGroup>
 </Project>

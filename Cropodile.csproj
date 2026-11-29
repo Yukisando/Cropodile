@@ -15,11 +15,11 @@
 
     <Product>Cropodile</Product>
     <AssemblyTitle>Cropodile</AssemblyTitle>
-    <Description>Screenshots for Windows that get mixed-DPI multi-monitor setups right</Description>
+    <Description>Screenshots and short clips for Windows that get mixed-DPI multi-monitor setups right</Description>
     <Company>ColdSnap</Company>
     <Authors>ColdSnap</Authors>
     <Copyright>Copyright © ColdSnap</Copyright>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
 
     <!-- No PDB, no local paths baked into the binary -->
     <DebugType>none</DebugType>

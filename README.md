@@ -2,8 +2,9 @@
 
 # Cropodile
 
-A tiny tray app for screenshots on Windows. Press a hotkey, drag a rectangle anywhere (across
-screens too) or click a window, and it snaps: the image goes to the clipboard and into a PNG.
+A tiny tray app for screenshots and short clips on Windows. Press a hotkey, drag a rectangle anywhere
+(across screens too) or click a window, and it snaps: the image goes to the clipboard and into a PNG.
+Another hotkey records the area as a short MP4 to send to a friend.
 No install, no account, no upload: one `.exe`.
 
 Made for setups with **monitors at different scaling**, for example a 4K screen at 150% next to a
@@ -22,7 +23,7 @@ build it yourself (see below).
 
 ## Setup
 
-1. Run `Cropodile.exe`. It lives in the tray (a coral square with crop corners).
+1. Run `Cropodile.exe`. It lives in the tray (a green tile with a croc peeking out of the water).
 2. If you used ShareX (or another screenshot tool) with the same hotkeys, close it or turn its
    hotkeys off: only one app can own a hotkey. Cropodile tells you when a hotkey is taken.
 3. Double-click the tray icon to open **Settings**, and turn on **Start with Windows** if you
@@ -35,6 +36,7 @@ build it yourself (see below).
 | **Shift+Alt+S** | Region: drag a rectangle, or click a window |
 | **Ctrl+Print Screen** | All screens, as one image |
 | **Ctrl+Shift+Alt+Print Screen** | The window in front |
+| **Shift+Alt+R** | Record a clip (press again to stop) |
 
 Change any of them in Settings: press **Record**, then the keys you want (Print Screen and Win
 combinations work). Esc cancels, Backspace turns that hotkey off.
@@ -56,6 +58,21 @@ combinations work). Esc cancels, Backspace turns that hotkey off.
 - a small preview pops up in the corner of that screen: click it to open the image, or
   **Show in folder**. It waits while the pointer is on it;
 - a short snap sound plays.
+
+**Clips** (Shift+Alt+R):
+
+- pick the area exactly like a region capture (drag, or click a window or a screen);
+- a ring fills for one second, then recording starts. A green frame shows what is recorded, and a
+  small pill under it shows the time, **Stop** and **Cancel**. None of them appear in the video;
+- press the hotkey again or **Stop** to keep the clip, **Esc** or **Cancel** to throw it away. It
+  stops by itself after **15 seconds**;
+- the clip is handled like a screenshot: saved as an MP4 in your folder (`firefox_65t96uufnH.mp4`),
+  copied to the clipboard as a file (paste it straight into Discord or a chat), with the preview and
+  the sound;
+- MP4 (H.264, 30 fps, the pointer included), made with Windows' own encoder (your GPU's when it has
+  one). Big areas are scaled down to about 1080p, so a full 15-second clip stays around 10 MB;
+- **Record system audio** (Settings > Clips, off by default) adds what your PC plays: game, video,
+  call. Never the microphone.
 
 Window captures cut out just the window (no shadow), with transparent rounded corners on
 Windows 11. In a capture across monitors of different heights, the corners that belong to no
@@ -85,7 +102,8 @@ The only thing Cropodile sends anywhere is that request for the latest release (
 {
   "RegionHotkey": "Shift+Alt+S", "FullscreenHotkey": "Ctrl+PrintScreen", "WindowHotkey": "Ctrl+Shift+Alt+PrintScreen",
   "CopyToClipboard": true, "SaveToFile": true, "Folder": "C:\\Users\\you\\Pictures\\Screenshots", "AppNamePrefix": true,
-  "ShowToast": true, "PlaySound": true, "Magnifier": true, "Crosshair": true, "DetectWindows": true
+  "ShowToast": true, "PlaySound": true, "Magnifier": true, "Crosshair": true, "DetectWindows": true,
+  "RecordHotkey": "Shift+Alt+R", "RecordAudio": false
 }
 ```
 
@@ -107,8 +125,7 @@ after editing the file by hand.
 
 ## Coming later
 
-Screen recording to MP4 (a region or a screen, with optional system audio), quick annotation
-(arrows, boxes, text, blur) and pinning a capture on screen.
+Quick annotation (arrows, boxes, text, blur) and pinning a capture on screen.
 
 ## Build from source
 

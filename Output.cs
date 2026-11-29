@@ -14,11 +14,11 @@ static class Output
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
 
     // Like ShareX's default: "firefox_65t96uufnH.png" with the app prefix, "65t96uufnH.png" without.
-    public static string FileName(string app, bool appPrefix)
+    public static string FileName(string app, bool appPrefix, string ext = ".png")
     {
         var rand = RandomNumberGenerator.GetString(Alphabet, 10);
         var clean = new string([.. app.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')]).Trim('.');
-        return appPrefix && clean.Length > 0 ? $"{clean}_{rand}.png" : $"{rand}.png";
+        return appPrefix && clean.Length > 0 ? $"{clean}_{rand}{ext}" : $"{rand}{ext}";
     }
 
     // Saves the PNG and returns its path. Throws with a readable message when the folder cannot be written.
@@ -49,6 +49,34 @@ static class Output
         img.Save(png, ImageFormat.Png);
         data.SetData("PNG", false, png);
         data.SetImage(img);
+        Clipboard.SetDataObject(data, true, 10, 100);
+    }
+
+    // Moves a finished clip from the temp folder into the screenshots folder under a ShareX-style name.
+    public static string MoveClip(string temp, string folder, string app, bool appPrefix)
+    {
+        Directory.CreateDirectory(folder);
+        string path;
+        do path = Path.Combine(folder, FileName(app, appPrefix, ".mp4")); while (File.Exists(path));
+        File.Move(temp, path);
+        return path;
+    }
+
+    public static string TempClipPath(string app)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "Cropodile");
+        Directory.CreateDirectory(dir);
+        foreach (var old in Directory.EnumerateFiles(dir, "*.mp4"))
+            try { if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-1)) File.Delete(old); } catch { }
+        return Path.Combine(dir, FileName(app, true, ".mp4"));
+    }
+
+    // As a file, so pasting into Discord, a chat or Explorer attaches the clip itself.
+    public static void CopyFileToClipboard(string path)
+    {
+        var data = new DataObject();
+        data.SetFileDropList([path]);
+        data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1))); // DROPEFFECT_COPY
         Clipboard.SetDataObject(data, true, 10, 100);
     }
 

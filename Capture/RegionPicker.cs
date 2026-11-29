@@ -9,7 +9,7 @@ public enum SelectionKind { Region, Window, Monitor }
 // What the user picked, in physical desktop pixels.
 public sealed record Selection(Rectangle Bounds, SelectionKind Kind, WindowInfo? Window);
 
-public sealed record PickerOptions(bool Magnifier = true, bool Crosshair = true, bool DetectWindows = true);
+public sealed record PickerOptions(bool Magnifier = true, bool Crosshair = true, bool DetectWindows = true, string? Hint = null);
 
 // The region picker: shows the frozen snapshot dimmed over every monitor, lets the user drag a rectangle anywhere
 // (across monitors too) or click a window, and returns the selection. It knows nothing about what happens next, so
@@ -292,6 +292,13 @@ public sealed class RegionPicker : IDisposable
             if (mb.IntersectsWith(lr)) DrawLabel(g, lr, text, o.Monitor);
         }
 
+        if (_opt.Hint is { } hint) // e.g. "Pick what to record": top centre of every monitor
+        {
+            var font = Theme.PixelFont(13 * s, true);
+            var size = TextRenderer.MeasureText(hint, font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            int w = size.Width + (int)(24 * s), h = size.Height + (int)(12 * s);
+            DrawLabel(g, new Rectangle(mb.X + (mb.Width - w) / 2, mb.Y + (int)(24 * s), w, h), hint, o.Monitor);
+        }
         if (_opt.Magnifier && o.Monitor == _layout.NearestMonitor(_cursor)) DrawMagnifier(g, o.Monitor);
     }
 

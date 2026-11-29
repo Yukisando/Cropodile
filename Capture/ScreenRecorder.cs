@@ -1,0 +1,179 @@
+using System.Diagnostics;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace Cropodile.Capture;
+
+public sealed record RecordingResult(string Path, Bitmap Thumbnail, Rectangle Bounds, TimeSpan Duration, bool HasAudio) : IDisposable
+{
+    public void Dispose() => Thumbnail.Dispose();
+}
+
+// Records a desktop rectangle (physical pixels, any monitors) to an MP4: short clips to show someone something, not a
+// full screen recorder. 30 fps, the pointer drawn in, big areas scaled down to about 1080p, a modest bit rate, and a
+// hard length limit. Runs on its own thread; Finished fires on that thread.
+public sealed class ScreenRecorder
+{
+    public const int Fps = 30;
+    const long PixelBudget = 1920L * 1080;
+
+    public sealed record Plan(Rectangle Capture, Size Output, int Bitrate);
+
+    // What to record for a selection: at least 64x64, even output size, scaled down to fit ~1080p worth of pixels,
+    // and a bit rate that keeps a 15 s clip around 10 MB at most.
+    public static Plan PlanFor(Rectangle selection, Rectangle desktop)
+    {
+        var r = selection;
+        if (r.Width < 64) r = new Rectangle(r.X - (64 - r.Width) / 2, r.Y, 64, r.Height);
+        if (r.Height < 64) r = new Rectangle(r.X, r.Y - (64 - r.Height) / 2, r.Width, 64);
+        r.X = Math.Clamp(r.X, desktop.Left, Math.Max(desktop.Left, desktop.Right - r.Width));
+        r.Y = Math.Clamp(r.Y, desktop.Top, Math.Max(desktop.Top, desktop.Bottom - r.Height));
+        r = Rectangle.Intersect(r, desktop);
+        double scale = Math.Min(1, Math.Sqrt(PixelBudget / (double)((long)r.Width * r.Height)));
+        int w = Math.Max(2, (int)(r.Width * scale) & ~1), h = Math.Max(2, (int)(r.Height * scale) & ~1);
+        if (scale >= 1) r = r with { Width = w, Height = h }; // drop an odd last column/row instead of scaling
+        int bitrate = (int)Math.Clamp(w * (long)h * Fps * 0.08, 800_000, 5_000_000);
+        return new Plan(r, new Size(w, h), bitrate);
+    }
+
+    readonly Plan _plan;
+    readonly bool _audio;
+    readonly TimeSpan _max;
+    readonly string _path;
+    readonly Stopwatch _clock = new();
+    Thread? _thread;
+    volatile bool _stop, _cancel;
+
+    public event Action<RecordingResult?, Exception?>? Finished;
+
+    public ScreenRecorder(Plan plan, bool audio, TimeSpan max, string path)
+    {
+        _plan = plan;
+        _audio = audio;
+        _max = max;
+        _path = path;
+    }
+
+    public TimeSpan Elapsed => _clock.Elapsed;
+    public TimeSpan Max => _max;
+
+    public void Start()
+    {
+        _thread = new Thread(Run) { IsBackground = true, Name = "Cropodile recorder", Priority = ThreadPriority.AboveNormal };
+        _thread.SetApartmentState(ApartmentState.MTA);
+        _thread.Start();
+    }
+
+    public void Stop() => _stop = true;                    // keep the clip
+    public void Cancel() { _cancel = true; _stop = true; } // throw it away
+
+    long Now100ns() => _clock.ElapsedTicks * 10_000_000 / Stopwatch.Frequency;
+
+    void Run()
+    {
+        Mp4Writer? writer = null;
+        LoopbackAudio? audio = null;
+        Bitmap? thumb = null;
+        IntPtr screen = IntPtr.Zero, mem = IntPtr.Zero, dib = IntPtr.Zero, old = IntPtr.Zero;
+        try
+        {
+            audio = _audio ? LoopbackAudio.TryOpen() : null;
+            writer = new Mp4Writer(_path, _plan.Output.Width, _plan.Output.Height, Fps, _plan.Bitrate, audio?.Format);
+            var (w, h) = (_plan.Output.Width, _plan.Output.Height);
+            var cap = _plan.Capture;
+            bool scaled = w != cap.Width || h != cap.Height;
+            float sx = w / (float)cap.Width, sy = h / (float)cap.Height;
+
+            screen = Native.GetDC(IntPtr.Zero);
+            mem = Native.CreateCompatibleDC(screen);
+            var bmi = new Native.BITMAPINFOHEADER { biSize = 40, biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+            dib = Native.CreateDIBSection(mem, ref bmi, 0, out var bits, IntPtr.Zero, 0);
+            if (dib == IntPtr.Zero) throw new InvalidOperationException("Could not allocate the frame buffer.");
+            old = Native.SelectObject(mem, dib);
+            if (scaled) Native.SetStretchBltMode(mem, 4 /* HALFTONE */);
+
+            _clock.Start();
+            if (audio != null)
+            {
+                var a = audio;
+                a.Start((pcm, t) => { try { writer.WriteAudio(pcm, t); } catch { } }, Now100ns);
+            }
+            long frame = 0, frameLen = 10_000_000 / Fps;
+            while (!_stop && _clock.Elapsed < _max)
+            {
+                long t = Now100ns();
+                if (scaled) Native.StretchBlt(mem, 0, 0, w, h, screen, cap.X, cap.Y, cap.Width, cap.Height, Native.SRCCOPY | Native.CAPTUREBLT);
+                else Native.BitBlt(mem, 0, 0, w, h, screen, cap.X, cap.Y, Native.SRCCOPY | Native.CAPTUREBLT);
+                DrawCursor(mem, cap, sx, sy);
+                Native.GdiFlush();
+                writer.WriteVideo(bits, w * 4, t, frameLen);
+                thumb ??= new Bitmap(w, h, w * 4, PixelFormat.Format32bppRgb, bits).Clone(new Rectangle(0, 0, w, h), PixelFormat.Format32bppArgb);
+                frame++;
+                // next frame on the 30 fps grid; if we fell behind, skip ahead rather than catching up
+                long next = frame * frameLen;
+                long now = Now100ns();
+                if (now > next) { frame = now / frameLen + 1; next = frame * frameLen; }
+                int sleep = (int)((next - now) / 10_000);
+                if (sleep > 0) Thread.Sleep(sleep);
+            }
+            var duration = _clock.Elapsed < _max ? _clock.Elapsed : _max;
+            audio?.Stop();
+            if (_cancel)
+            {
+                writer.Dispose();
+                writer = null;
+                TryDelete(_path);
+                Finished?.Invoke(null, null);
+                return;
+            }
+            writer.Finish();
+            writer.Dispose();
+            writer = null;
+            Finished?.Invoke(new RecordingResult(_path, thumb ?? new Bitmap(w, h), cap, duration, audio != null), null);
+            thumb = null;
+        }
+        catch (Exception e)
+        {
+            try { writer?.Dispose(); } catch { }
+            writer = null;
+            TryDelete(_path);
+            Finished?.Invoke(null, e);
+        }
+        finally
+        {
+            audio?.Dispose();
+            thumb?.Dispose();
+            if (old != IntPtr.Zero) Native.SelectObject(mem, old);
+            if (dib != IntPtr.Zero) Native.DeleteObject(dib);
+            if (mem != IntPtr.Zero) Native.DeleteDC(mem);
+            if (screen != IntPtr.Zero) Native.ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
+    readonly Dictionary<IntPtr, Point> _hotspots = [];
+
+    // The pointer, at its place in the (possibly scaled) frame.
+    void DrawCursor(IntPtr dc, Rectangle cap, float sx, float sy)
+    {
+        var ci = new Native.CURSORINFO { cbSize = Marshal.SizeOf<Native.CURSORINFO>() };
+        if (!Native.GetCursorInfo(ref ci) || (ci.flags & 1) == 0 || ci.hCursor == IntPtr.Zero) return;
+        if (!_hotspots.TryGetValue(ci.hCursor, out var hot))
+        {
+            if (Native.GetIconInfo(ci.hCursor, out var ii))
+            {
+                hot = new Point(ii.xHotspot, ii.yHotspot);
+                if (ii.hbmMask != IntPtr.Zero) Native.DeleteObject(ii.hbmMask);
+                if (ii.hbmColor != IntPtr.Zero) Native.DeleteObject(ii.hbmColor);
+            }
+            _hotspots[ci.hCursor] = hot;
+        }
+        int x = (int)((ci.ptScreenPos.x - cap.X) * sx) - hot.X, y = (int)((ci.ptScreenPos.y - cap.Y) * sy) - hot.Y;
+        if (x < -64 || y < -64 || x > cap.Width * sx || y > cap.Height * sy) return;
+        Native.DrawIconEx(dc, x, y, ci.hCursor, 0, 0, 0, IntPtr.Zero, 3 /* DI_NORMAL */);
+    }
+
+    static void TryDelete(string path)
+    {
+        try { File.Delete(path); } catch { }
+    }
+}

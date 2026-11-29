@@ -17,6 +17,7 @@ interface ISettingsHost
     bool Magnifier { get; }
     bool Crosshair { get; }
     bool DetectWindows { get; }
+    bool RecordAudio { get; }
     bool StartWithWindows { get; }
     void SetOptions(Action<Config> change);
     void SetStartWithWindows(bool on);
@@ -30,7 +31,7 @@ interface ISettingsHost
 sealed class SettingsForm : Form
 {
     const int CardWidth = 400, Inner = CardWidth - 32;
-    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window];
+    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window, CaptureMode.Record];
 
     readonly ISettingsHost _app;
     readonly Dictionary<CaptureMode, Pill> _keys = [];
@@ -38,11 +39,11 @@ sealed class SettingsForm : Form
     readonly Label _hotkeyHint, _updateHint, _prefixExample;
     readonly ModernButton _updateButton;
     readonly InputBox _folder = new();
-    readonly ToggleSwitch _copy = new() { AccessibleName = "Copy to the clipboard" }, _save = new() { AccessibleName = "Save as PNG" },
+    readonly ToggleSwitch _copy = new() { AccessibleName = "Copy to the clipboard" }, _save = new() { AccessibleName = "Save to the folder" },
         _prefix = new() { AccessibleName = "Start file names with the app's name" }, _toast = new() { AccessibleName = "Show a preview" },
         _sound = new() { AccessibleName = "Play a sound" }, _startup = new() { AccessibleName = "Start with Windows" },
         _magnifier = new() { AccessibleName = "Magnifier" }, _crosshair = new() { AccessibleName = "Crosshair lines" },
-        _windows = new() { AccessibleName = "Click a window to capture it" };
+        _windows = new() { AccessibleName = "Click a window to capture it" }, _audio = new() { AccessibleName = "Record system audio" };
     readonly Pill _updateBadge = new();
     readonly Panel _scroller = new() { Dock = DockStyle.Fill, AutoScroll = true };
     readonly TableLayoutPanel _root, _advanced;
@@ -92,7 +93,7 @@ sealed class SettingsForm : Form
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         int row = 0;
-        foreach (var (mode, text) in new[] { (CaptureMode.Region, "Region"), (CaptureMode.Fullscreen, "All screens"), (CaptureMode.Window, "Active window") })
+        foreach (var (mode, text) in new[] { (CaptureMode.Region, "Region"), (CaptureMode.Fullscreen, "All screens"), (CaptureMode.Window, "Active window"), (CaptureMode.Record, "Record a clip") })
         {
             int top = row == 0 ? 0 : 8;
             var label = Lbl(text, Theme.Body, false, 0, new Padding(0, top, 8, 0));
@@ -115,6 +116,14 @@ sealed class SettingsForm : Form
         Span(hotkeys, _hotkeyHint, 1);
         Section(left, "Hotkeys", hotkeys, first: true);
 
+        var clips = new Card();
+        _audio.CheckedChanged += (_, _) => _app.SetOptions(c => c.RecordAudio = _audio.Checked);
+        Span(clips, ToggleRow("Record system audio", _audio, 0), 0);
+        Span(clips, Lbl("Pick an area, a ring fills for a second, then it records: up to 15 seconds, as an MP4 (about 10 MB at most). " +
+            "Press the hotkey again or Stop to keep it, Esc or Cancel to throw it away. Audio is what your PC plays, never the microphone.",
+            Theme.Caption, true, Inner, new Padding(0, 8, 0, 0)), 1);
+        Section(left, "Clips", clips);
+
         var how = new Card();
         Span(how, Lbl("Drag a rectangle anywhere, across screens too, or click a window to take just that window. " +
             "Arrow keys move the pointer by one pixel (Shift: ten). Enter takes what is highlighted. Esc or a right-click cancels.",
@@ -128,7 +137,7 @@ sealed class SettingsForm : Form
         _copy.CheckedChanged += (_, _) => _app.SetOptions(c => c.CopyToClipboard = _copy.Checked);
         Span(after, ToggleRow("Copy to the clipboard", _copy, 0), 0);
         _save.CheckedChanged += (_, _) => _app.SetOptions(c => c.SaveToFile = _save.Checked);
-        Span(after, ToggleRow("Save as PNG", _save, 12), 1);
+        Span(after, ToggleRow("Save to the folder", _save, 12), 1);
         _folder.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         _folder.Margin = new Padding(0, 8, 0, 0);
         _folder.Box.ReadOnly = true;
@@ -421,6 +430,7 @@ sealed class SettingsForm : Form
         _magnifier.SetSilently(_app.Magnifier);
         _crosshair.SetSilently(_app.Crosshair);
         _windows.SetSilently(_app.DetectWindows);
+        _audio.SetSilently(_app.RecordAudio);
 
         var up = _app.Updates;
         _updateButton.Text = up.Installing ? $"Updating... {up.Percent}%" : up.Checking ? "Checking..."
