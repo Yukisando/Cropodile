@@ -55,8 +55,9 @@ combinations work). Esc cancels, Backspace turns that hotkey off.
 - the image is copied to the clipboard (as PNG, so transparency survives, and as a plain bitmap);
 - it is saved as a PNG in your folder (default `Pictures\Screenshots`). File names start with the
   app you captured, like ShareX: `firefox_65t96uufnH.png` (or just `65t96uufnH.png`);
-- a small preview pops up in the corner of that screen: click it to open the image, or
-  **Show in folder**. It waits while the pointer is on it;
+- a small preview pops up in the corner of that screen. **Click** it to open the image, **middle-click**
+  to show it in its folder, **right-click** to delete the file at once (what you copied stays on the
+  clipboard). It waits while the pointer is on it;
 - a short snap sound plays.
 
 **Clips** (Shift+Alt+R):

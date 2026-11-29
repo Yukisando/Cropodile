@@ -5,6 +5,31 @@ using Cropodile.Capture;
 // Writes picker-*.png (the overlay for a few pointer/drag states on the real screens), settings-*.png and toast.png.
 ApplicationConfiguration.Initialize();
 var outDir = args[0];
+if (args.Length > 1 && args[1] == "delete")
+{
+    // Output.DeleteKeepingClipboard: a file on the clipboard moves to temp (clipboard follows), any other file is deleted.
+    var lines = new List<string>();
+    T Retry<T>(Func<T> f) { for (int i = 0; ; i++) try { return f(); } catch when (i < 20) { Thread.Sleep(50); } }
+    var t = new Thread(() =>
+    {
+        var savedText = Retry(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
+        var clip = Path.Combine(outDir, "test_clipXYZ.mp4");
+        var shot = Path.Combine(outDir, "test_shotXYZ.png");
+        File.WriteAllText(clip, "clip"); File.WriteAllText(shot, "shot");
+        Output.CopyFileToClipboard(clip);
+        Output.DeleteKeepingClipboard(clip);
+        var kept = Path.Combine(Path.GetTempPath(), "Cropodile", "test_clipXYZ.mp4");
+        lines.Add($"clip gone from folder: {!File.Exists(clip)}, kept in temp: {File.Exists(kept)}, clipboard now: {Retry(() => string.Join(",", Clipboard.GetFileDropList().Cast<string>()))}");
+        Output.DeleteKeepingClipboard(shot);
+        lines.Add($"screenshot file deleted: {!File.Exists(shot)}");
+        try { File.Delete(kept); } catch { }
+        if (savedText != null) Retry(() => { Clipboard.SetText(savedText); return 0; });
+        lines.Add($"clipboard restored (text: {savedText != null})");
+    });
+    t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join();
+    File.WriteAllLines(Path.Combine(outDir, "delete.txt"), lines);
+    return;
+}
 if (args.Length > 1 && args[1] == "frame")
 {
     // The recording frame drawn over the real screen around an area of the left monitor, at 100% and 150%.

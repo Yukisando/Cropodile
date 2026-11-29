@@ -143,9 +143,23 @@ sealed class Toast : Form
 
     protected override void OnMouseLeave(EventArgs e) { _hover = _hoverLink = _hoverClose = false; Invalidate(); }
 
+    // Left click: open. Middle click: show in its folder. Right click: delete the file (the clipboard keeps the
+    // capture) and close, at once, as Nathan asked. The x only closes.
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        if (e.Button == MouseButtons.Right || _closeRect.Contains(e.Location)) { Close(); return; }
+        if (_closeRect.Contains(e.Location)) { Close(); return; }
+        if (e.Button == MouseButtons.Right)
+        {
+            if (_path != null) Output.DeleteKeepingClipboard(_path);
+            Close();
+            return;
+        }
+        if (e.Button == MouseButtons.Middle)
+        {
+            if (_path != null) Output.ShowInFolder(_path);
+            Close();
+            return;
+        }
         if (e.Button != MouseButtons.Left || _path == null) return;
         if (_linkRect.Contains(e.Location)) Output.ShowInFolder(_path);
         else Output.Open(_path);

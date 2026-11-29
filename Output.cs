@@ -80,6 +80,35 @@ static class Output
         Clipboard.SetDataObject(data, true, 10, 100);
     }
 
+    // Removes a capture's file. If the clipboard holds that file (clips are copied as a file), the file moves into
+    // Cropodile's temp folder instead and the clipboard is pointed there, so pasting keeps working; temp files go
+    // after a day. Screenshots are on the clipboard as image data, so their file is simply deleted.
+    public static void DeleteKeepingClipboard(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            // the clipboard can be busy for a moment (another app reading it): retry, and when unsure keep the file around
+            bool? onClipboard = null;
+            for (int i = 0; i < 10 && onClipboard == null; i++)
+            {
+                try { onClipboard = Clipboard.ContainsFileDropList() && Clipboard.GetFileDropList().Cast<string>().Any(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase)); }
+                catch { Thread.Sleep(50); }
+            }
+            if (onClipboard == false) { File.Delete(path); return; }
+            var dir = Path.Combine(Path.GetTempPath(), "Cropodile");
+            Directory.CreateDirectory(dir);
+            var kept = Path.Combine(dir, Path.GetFileName(path));
+            if (!string.Equals(Path.GetFullPath(kept), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+            {
+                if (File.Exists(kept)) File.Delete(kept);
+                File.Move(path, kept);
+                CopyFileToClipboard(kept);
+            }
+        }
+        catch { }
+    }
+
     public static void Open(string path)
     {
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); } catch { }
