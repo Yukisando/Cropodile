@@ -24,7 +24,31 @@ public sealed class Snapshot : IDisposable
     {
         var layout = DesktopLayout.Current();
         var windows = withWindows ? WindowInfo.List() : [];
-        return new Snapshot(layout, Grab(layout.Bounds), windows);
+        return new Snapshot(layout, GrabDesktop(layout), windows);
+    }
+
+    // With a monitor in HDR, the GDI grab comes out washed out: then the GPU path (GpuCapture) tone-maps it properly.
+    // Pure SDR setups keep the plain GDI grab, which is also the fallback when the GPU path is unavailable.
+    static Bitmap GrabDesktop(DesktopLayout layout)
+    {
+        if (DisplayInfo.AnyHdr(layout, layout.Bounds))
+        {
+            using var gpu = GpuCapture.TryCreate(layout, layout.Bounds, layout.Bounds.Size, out _);
+            if (gpu != null)
+            {
+                var bmp = new Bitmap(layout.Bounds.Width, layout.Bounds.Height, PixelFormat.Format32bppRgb);
+                var d = bmp.LockBits(new Rectangle(Point.Empty, bmp.Size), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                try { gpu.Grab(d.Scan0, d.Stride); return Unlock(bmp, d); }
+                catch { bmp.UnlockBits(d); bmp.Dispose(); }
+            }
+        }
+        return Grab(layout.Bounds);
+    }
+
+    static Bitmap Unlock(Bitmap bmp, BitmapData d)
+    {
+        bmp.UnlockBits(d);
+        return bmp;
     }
 
     public static Bitmap Grab(Rectangle desktopRect)

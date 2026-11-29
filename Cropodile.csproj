@@ -19,7 +19,7 @@
     <Company>ColdSnap</Company>
     <Authors>ColdSnap</Authors>
     <Copyright>Copyright © ColdSnap</Copyright>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
 
     <!-- No PDB, no local paths baked into the binary -->
     <DebugType>none</DebugType>
@@ -27,6 +27,13 @@
     <PathMap>$(MSBuildProjectDirectory)=/_/</PathMap>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Direct3D 11 / DXGI wrappers for HDR-correct capture (Desktop Duplication + a tone-mapping shader) -->
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Remove="tests/**;tools/**" />

@@ -5,6 +5,104 @@ using Cropodile.Capture;
 // Writes picker-*.png (the overlay for a few pointer/drag states on the real screens), settings-*.png and toast.png.
 ApplicationConfiguration.Initialize();
 var outDir = args[0];
+if (args.Length > 1 && args[1] == "hdrtest")
+{
+    // An HDR (scRGB FP16) swap chain showing known patches on the primary screen, captured with GDI and GpuCapture.
+    // Patches in nits: 21 (dark grey), 140 (mid), 280 (= SDR white here), 1000 (highlight), saturated orange, green.
+    var patches = new (float r, float g, float b)[] { (0.26f, 0.26f, 0.26f), (1.75f, 1.75f, 1.75f), (3.5f, 3.5f, 3.5f), (12.5f, 12.5f, 12.5f), (3.5f, 1.2f, 0.2f), (0.4f, 2.6f, 0.6f) };
+    int pw = 120, ph = 160, W = pw * patches.Length, H = ph;
+    var form = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(300, 300, W, H), TopMost = true, ShowInTaskbar = false };
+    form.Show();
+    Vortice.Direct3D11.D3D11.D3D11CreateDevice(null, Vortice.Direct3D.DriverType.Hardware, Vortice.Direct3D11.DeviceCreationFlags.BgraSupport, [Vortice.Direct3D.FeatureLevel.Level_11_0], out Vortice.Direct3D11.ID3D11Device dev, out Vortice.Direct3D11.ID3D11DeviceContext ctx).CheckError();
+    using var fac = Vortice.DXGI.DXGI.CreateDXGIFactory2<Vortice.DXGI.IDXGIFactory2>(false);
+    var scd = new Vortice.DXGI.SwapChainDescription1 { Width = (uint)W, Height = (uint)H, Format = Vortice.DXGI.Format.R16G16B16A16_Float, BufferCount = 2,
+        BufferUsage = Vortice.DXGI.Usage.RenderTargetOutput, SwapEffect = Vortice.DXGI.SwapEffect.FlipDiscard, SampleDescription = new Vortice.DXGI.SampleDescription(1, 0) };
+    using var sc1 = fac.CreateSwapChainForHwnd(dev, form.Handle, scd);
+    using var sc3 = sc1.QueryInterface<Vortice.DXGI.IDXGISwapChain3>();
+    sc3.SetColorSpace1(Vortice.DXGI.ColorSpaceType.RgbFullG10NoneP709);
+    var data = new Half[W * H * 4];
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+    {
+        var p = patches[x / pw];
+        int i = (y * W + x) * 4;
+        data[i] = (Half)p.r; data[i + 1] = (Half)p.g; data[i + 2] = (Half)p.b; data[i + 3] = (Half)1;
+    }
+    for (int f = 0; f < 30; f++)
+    {
+        using var bb = sc3.GetBuffer<Vortice.Direct3D11.ID3D11Texture2D>(0);
+        ctx.UpdateSubresource<Half>(data, bb, 0, (uint)(W * 8), 0, null);
+        sc3.Present(1, Vortice.DXGI.PresentFlags.None);
+        Application.DoEvents();
+        Thread.Sleep(16);
+    }
+    var area = new Rectangle(300, 300, W, H);
+    using var gdiImg = Snapshot.Grab(area);
+    using var gpuCap = GpuCapture.TryCreate(DesktopLayout.Current(), area, area.Size, out _)!;
+    using var gpuImg = new Bitmap(W, H, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+    var bd = gpuImg.LockBits(new Rectangle(0, 0, W, H), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+    gpuCap.Grab(bd.Scan0, bd.Stride, 300);
+    gpuImg.UnlockBits(bd);
+    form.Close();
+    var lines = new List<string> { gpuCap.Describe() };
+    for (int k = 0; k < patches.Length; k++)
+    {
+        Color a = gdiImg.GetPixel(k * pw + pw / 2, H / 2), b = gpuImg.GetPixel(k * pw + pw / 2, H / 2);
+        lines.Add($"patch {k} scRGB {patches[k]}: gdi {a.R},{a.G},{a.B}  gpu {b.R},{b.G},{b.B}");
+    }
+    using (var both = new Bitmap(W, H * 2 + 10))
+    using (var g = Graphics.FromImage(both)) { g.Clear(Color.Magenta); g.DrawImageUnscaled(gdiImg, 0, 0); g.DrawImageUnscaled(gpuImg, 0, H + 10); both.Save(Path.Combine(outDir, "hdrtest.png")); }
+    File.WriteAllLines(Path.Combine(outDir, "hdrtest.txt"), lines);
+    ctx.Dispose(); dev.Dispose();
+    return;
+}
+if (args.Length > 1 && args[1] == "rect")
+{
+    // dotnet run --project tools/Probe -- <outDir> rect x y w h: GDI vs GpuCapture of one rectangle, plus difference stats
+    var layout = DesktopLayout.Current();
+    var r = new Rectangle(int.Parse(args[2]), int.Parse(args[3]), int.Parse(args[4]), int.Parse(args[5]));
+    using var gdi = Snapshot.Grab(r);
+    using var gpu = GpuCapture.TryCreate(layout, r, r.Size, out var err)!;
+    using var img = new Bitmap(r.Width, r.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+    var d = img.LockBits(new Rectangle(Point.Empty, img.Size), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+    gpu.Grab(d.Scan0, d.Stride, 200);
+    img.UnlockBits(d);
+    gdi.Save(Path.Combine(outDir, "rect-gdi.png"));
+    img.Save(Path.Combine(outDir, "rect-gpu.png"));
+    var lines = new List<string> { gpu.Describe() };
+    for (int y = 0; y < r.Height; y++)
+        for (int x = 0; x < r.Width; x++)
+        {
+            Color a = gdi.GetPixel(x, y), b = img.GetPixel(x, y);
+            int dm = Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B)));
+            if (dm > 4 && lines.Count < 40) lines.Add($"{x},{y} gdi={a.R},{a.G},{a.B} gpu={b.R},{b.G},{b.B}");
+        }
+    File.WriteAllLines(Path.Combine(outDir, "rect.txt"), lines);
+    return;
+}
+if (args.Length > 1 && args[1] == "hdr")
+{
+    // The same area per monitor, grabbed with GDI (old) and with GpuCapture (new), side by side.
+    var layout = DesktopLayout.Current();
+    var lines = new List<string>();
+    foreach (var m in layout.Monitors)
+    {
+        var r = new Rectangle(m.Bounds.X + m.Bounds.Width / 4, m.Bounds.Y + m.Bounds.Height / 4, m.Bounds.Width / 2 & ~1, m.Bounds.Height / 2 & ~1);
+        using var gdi = Snapshot.Grab(r);
+        using var gpu = GpuCapture.TryCreate(layout, r, r.Size, out var err);
+        if (gpu == null) { lines.Add($"{m.Device}: gpu failed: {err}"); continue; }
+        lines.Add(gpu.Describe());
+        using var img = new Bitmap(r.Width, r.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        var d = img.LockBits(new Rectangle(Point.Empty, img.Size), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        gpu.Grab(d.Scan0, d.Stride, 200);
+        img.UnlockBits(d);
+        lines.Add("after: " + gpu.Describe());
+        using var both = new Bitmap(r.Width * 2 + 20, r.Height);
+        using (var g = Graphics.FromImage(both)) { g.Clear(Color.Magenta); g.DrawImageUnscaled(gdi, 0, 0); g.DrawImageUnscaled(img, r.Width + 20, 0); }
+        both.Save(Path.Combine(outDir, $"hdr-{m.Device.TrimStart('\\', '.')}.png"));
+    }
+    File.WriteAllLines(Path.Combine(outDir, "hdr.txt"), lines);
+    return;
+}
 if (args.Length > 1 && args[1] == "session")
 {
     // The real countdown, frame and control pill around an area on the left screen, recording 3 s.

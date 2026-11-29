@@ -56,6 +56,7 @@ public sealed class ScreenRecorder
 
     public TimeSpan Elapsed => _clock.Elapsed;
     public TimeSpan Max => _max;
+    public bool UsedGpu { get; private set; }
 
     public void Start()
     {
@@ -73,6 +74,7 @@ public sealed class ScreenRecorder
     {
         Mp4Writer? writer = null;
         LoopbackAudio? audio = null;
+        GpuCapture? gpu = null;
         Bitmap? thumb = null;
         IntPtr screen = IntPtr.Zero, mem = IntPtr.Zero, dib = IntPtr.Zero, old = IntPtr.Zero;
         try
@@ -91,6 +93,10 @@ public sealed class ScreenRecorder
             if (dib == IntPtr.Zero) throw new InvalidOperationException("Could not allocate the frame buffer.");
             old = Native.SelectObject(mem, dib);
             if (scaled) Native.SetStretchBltMode(mem, 4 /* HALFTONE */);
+            // HDR monitor in the area: GPU capture with tone mapping (also does the scaling); otherwise the GDI grab.
+            var layout = DesktopLayout.Current();
+            if (DisplayInfo.AnyHdr(layout, cap)) gpu = GpuCapture.TryCreate(layout, cap, _plan.Output, out _);
+            UsedGpu = gpu != null;
 
             _clock.Start();
             if (audio != null)
@@ -102,8 +108,17 @@ public sealed class ScreenRecorder
             while (!_stop && _clock.Elapsed < _max)
             {
                 long t = Now100ns();
-                if (scaled) Native.StretchBlt(mem, 0, 0, w, h, screen, cap.X, cap.Y, cap.Width, cap.Height, Native.SRCCOPY | Native.CAPTUREBLT);
-                else Native.BitBlt(mem, 0, 0, w, h, screen, cap.X, cap.Y, Native.SRCCOPY | Native.CAPTUREBLT);
+                if (gpu != null)
+                {
+                    Native.GdiFlush();
+                    try { gpu.Grab(bits, w * 4); }
+                    catch { gpu.Dispose(); gpu = null; } // e.g. the GPU was reset: carry on with GDI
+                }
+                if (gpu == null)
+                {
+                    if (scaled) Native.StretchBlt(mem, 0, 0, w, h, screen, cap.X, cap.Y, cap.Width, cap.Height, Native.SRCCOPY | Native.CAPTUREBLT);
+                    else Native.BitBlt(mem, 0, 0, w, h, screen, cap.X, cap.Y, Native.SRCCOPY | Native.CAPTUREBLT);
+                }
                 DrawCursor(mem, cap, sx, sy);
                 Native.GdiFlush();
                 writer.WriteVideo(bits, w * 4, t, frameLen);
@@ -142,6 +157,7 @@ public sealed class ScreenRecorder
         finally
         {
             audio?.Dispose();
+            gpu?.Dispose();
             thumb?.Dispose();
             if (old != IntPtr.Zero) Native.SelectObject(mem, old);
             if (dib != IntPtr.Zero) Native.DeleteObject(dib);

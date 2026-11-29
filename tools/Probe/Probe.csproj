@@ -11,6 +11,9 @@
     <NoWarn>CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
     <Compile Include="..\..\**\*.cs" Exclude="..\..\Program.cs;..\..\tests\**;..\..\tools\**;..\..\obj\**;..\..\bin\**" />
     <EmbeddedResource Include="..\..\Assets\Cropodile.ico" LogicalName="Cropodile.ico" />
     <EmbeddedResource Include="..\..\Assets\Cooldown-Regular.ttf" LogicalName="Cooldown-Regular.ttf" />

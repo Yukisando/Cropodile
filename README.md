@@ -123,6 +123,16 @@ after editing the file by hand.
 - Tests in `tests/` check the crops pixel by pixel for a 4K-at-150% plus 1440p-at-100% layout, and
   compare live crops with direct screen grabs on whatever monitors the PC has.
 
+## HDR screens
+
+With Windows HDR on, the usual way of grabbing the screen returns washed-out colours (greys too light,
+saturated colours shifted). On a monitor with HDR on, Cropodile instead grabs the frame Windows actually
+sends to the screen (DXGI Desktop Duplication, 16-bit float) and tone-maps it on the GPU to normal colours:
+your "SDR content brightness" setting is the white point, so windows look as they do on screen, and HDR
+highlights (games, videos) roll off softly instead of clipping. Screenshots and clips both use it, and a
+capture across an HDR and an SDR monitor gets each one right. Images and clips stay standard SDR, so they
+look right everywhere you send them. SDR-only setups keep the plain screen grab.
+
 ## Coming later
 
 Quick annotation (arrows, boxes, text, blur) and pinning a capture on screen.

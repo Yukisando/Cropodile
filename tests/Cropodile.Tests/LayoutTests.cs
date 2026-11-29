@@ -181,8 +181,11 @@ public class LiveScreenTests(ITestOutputHelper log)
                 using var again = Snapshot.Grab(r);
                 if (Difference(direct, again) >= 0.02) { log.WriteLine($"{r}: content is moving, skipped"); continue; }
             }
-            log.WriteLine($"{r}: {diff:P2} different");
-            Assert.True(diff < 0.02, $"{r} differs by {diff:P2}");
+            // On an HDR monitor the snapshot is the frame actually sent to the screen (Desktop Duplication), while GDI
+            // returns Windows' own SDR copy: DWM-drawn details (the taskbar's top line) legitimately differ a little.
+            bool hdr = DisplayInfo.AnyHdr(snap.Layout, r);
+            log.WriteLine($"{r}: {diff:P2} different{(hdr ? " (HDR)" : "")}");
+            Assert.True(diff < (hdr ? 0.06 : 0.02), $"{r} differs by {diff:P2}");
         }
     }
 
@@ -196,7 +199,13 @@ public class LiveScreenTests(ITestOutputHelper log)
         {
             var ra = (uint*)((byte*)da.Scan0 + y * da.Stride);
             var rb = (uint*)((byte*)db.Scan0 + y * db.Stride);
-            for (int x = 0; x < a.Width; x++) if ((ra[x] & 0xFFFFFF) != (rb[x] & 0xFFFFFF)) bad++;
+            for (int x = 0; x < a.Width; x++)
+            {
+                // the HDR path (GPU, tone-mapped) may differ from GDI by a level or two on SDR content: allow 4
+                uint p = ra[x], q = rb[x];
+                if (Math.Abs((int)(p & 0xFF) - (int)(q & 0xFF)) > 4 || Math.Abs((int)((p >> 8) & 0xFF) - (int)((q >> 8) & 0xFF)) > 4 ||
+                    Math.Abs((int)((p >> 16) & 0xFF) - (int)((q >> 16) & 0xFF)) > 4) bad++;
+            }
         }
         a.UnlockBits(da);
         b.UnlockBits(db);
