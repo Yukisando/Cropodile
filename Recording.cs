@@ -254,7 +254,7 @@ sealed class RecordingSession : IDisposable
         int _hover; // 1 = stop, 2 = cancel
         public event Action? StopClicked, CancelClicked;
 
-        public ControlPill(ScreenRecorder rec, Rectangle area, DesktopLayout layout) : base(PlaceFor(area, layout, out float s), false)
+        public ControlPill(ScreenRecorder rec, Rectangle area, DesktopLayout layout) : base(PlaceFor(area, layout, rec.Max != null, out float s), false)
         {
             _rec = rec;
             _s = s;
@@ -268,12 +268,12 @@ sealed class RecordingSession : IDisposable
         }
 
         // Centred under the area if there is room on that monitor, otherwise above it, otherwise inside its bottom edge.
-        static Rectangle PlaceFor(Rectangle area, DesktopLayout layout, out float scale)
+        static Rectangle PlaceFor(Rectangle area, DesktopLayout layout, bool limited, out float scale)
         {
             var below = new Point(area.X + area.Width / 2, Math.Min(area.Bottom + 1, layout.Bounds.Bottom - 1));
             var m = layout.NearestMonitor(below);
             scale = m.Scale;
-            int w = (int)(250 * m.Scale), h = (int)(44 * m.Scale), gap = (int)(12 * m.Scale);
+            int w = (int)((limited ? 250 : 176) * m.Scale), h = (int)(44 * m.Scale), gap = (int)(12 * m.Scale);
             var wa = m.WorkArea.IsEmpty ? m.Bounds : m.WorkArea;
             int x = Math.Clamp(area.X + area.Width / 2 - w / 2, wa.Left + gap, wa.Right - w - gap);
             int y = area.Bottom + gap + h <= wa.Bottom ? area.Bottom + gap
@@ -313,24 +313,29 @@ sealed class RecordingSession : IDisposable
             g.Clear(BackColor);
             float s = _s;
             var elapsed = _rec.Elapsed;
-            double max = _rec.Max.TotalSeconds, t = Math.Min(elapsed.TotalSeconds, max);
+            double? max = _rec.Max?.TotalSeconds;
+            double t = max is { } limit ? Math.Min(elapsed.TotalSeconds, limit) : elapsed.TotalSeconds;
             // pulsing red dot
             float pulse = 0.75f + 0.25f * (float)Math.Abs(Math.Sin(elapsed.TotalSeconds * Math.PI));
             float r = 6 * s;
             using (var red = new SolidBrush(Color.FromArgb((int)(255 * pulse), 0xF0, 0x44, 0x3A))) g.FillEllipse(red, 14 * s - r, Height / 2f - r, 2 * r, 2 * r);
             // time
             var font = Theme.PixelFont(14 * s, true);
-            var text = $"{(int)t / 60}:{(int)t % 60:00}";
-            var tr = new Rectangle((int)(28 * s), 0, (int)(44 * s), Height - (int)(6 * s));
+            int secs = (int)t;
+            var text = secs >= 3600 ? $"{secs / 3600}:{secs / 60 % 60:00}:{secs % 60:00}" : $"{secs / 60}:{secs % 60:00}";
+            var tr = new Rectangle((int)(28 * s), 0, (int)(72 * s), Height - (int)(6 * s));
             TextRenderer.DrawText(g, text, font, tr, Color.White, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-            // progress towards the limit
+            // progress towards the limit, when there is one
             float x0 = 74 * s, x1 = _stop.Left - 10 * s, y = Height / 2f;
+            if (max is { } maxS)
+            {
             using (var track = new Pen(Color.FromArgb(70, 255, 255, 255), 4 * s) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(track, x0, y, x1, y);
-            float p = (float)(t / max);
+            float p = (float)(t / maxS);
             using (var bar = new Pen(Glyph.Green, 4 * s) { StartCap = LineCap.Round, EndCap = LineCap.Round }) if (p > 0.01f) g.DrawLine(bar, x0, y, x0 + (x1 - x0) * p, y);
             var small = Theme.PixelFont(11 * s);
-            TextRenderer.DrawText(g, $"{(int)max}s", small, new Rectangle((int)x0, (int)(y + 4 * s), (int)(x1 - x0), (int)(16 * s)), Color.FromArgb(150, 150, 150),
+            TextRenderer.DrawText(g, $"{(int)maxS}s", small, new Rectangle((int)x0, (int)(y + 4 * s), (int)(x1 - x0), (int)(16 * s)), Color.FromArgb(150, 150, 150),
                 TextFormatFlags.Right | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            }
             // buttons
             Button(g, _stop, _hover == 1, Color.FromArgb(0x3A, 0x3A, 0x3A));
             float q = 9 * s;

@@ -18,7 +18,6 @@ interface ISettingsHost
     bool Crosshair { get; }
     bool DetectWindows { get; }
     bool RecordAudio { get; }
-    int ClipSeconds { get; }
     bool StartWithWindows { get; }
     void SetOptions(Action<Config> change);
     void SetStartWithWindows(bool on);
@@ -37,9 +36,7 @@ sealed class SettingsForm : Form
     readonly ISettingsHost _app;
     readonly Dictionary<CaptureMode, Pill> _keys = [];
     readonly Dictionary<CaptureMode, ModernButton> _records = [];
-    readonly Label _hotkeyHint, _updateHint, _clipValue;
-    readonly InfoIcon _clipInfo;
-    readonly ModernSlider _clipLength = new() { Minimum = Config.MinClipSeconds, Maximum = Config.MaxClipSeconds, AccessibleName = "Longest clip, in seconds" };
+    readonly Label _hotkeyHint, _updateHint;
     readonly ModernButton _updateButton;
     readonly InputBox _folder = new();
     readonly ToggleSwitch _copy = new() { AccessibleName = "Copy to the clipboard" }, _save = new() { AccessibleName = "Save to the folder" },
@@ -132,28 +129,9 @@ sealed class SettingsForm : Form
         var clips = new Card();
         _audio.CheckedChanged += (_, _) => _app.SetOptions(c => c.RecordAudio = _audio.Checked);
         Span(clips, ToggleRow("Record system audio", _audio, 0, "What your PC plays: game, video, call. Never the microphone."), 0);
-        // label | slider | value, on one line
-        var lengthRow = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Margin = new Padding(0, 8, 0, 0), Anchor = AnchorStyles.Left | AnchorStyles.Right };
-        lengthRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        lengthRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        lengthRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var lengthLabel = Lbl("Longest clip", Theme.Body, false, 0, new Padding(0, 0, 12, 0));
-        lengthLabel.Anchor = AnchorStyles.Left;
-        _clipValue = new Label { Font = Theme.Body, AutoSize = false, Size = new Size(48, 24), TextAlign = ContentAlignment.MiddleRight, Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0), UseMnemonic = false };
-        _clipLength.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        _clipLength.MinimumSize = new Size(100, 32);
-        _clipLength.Margin = Padding.Empty;
-        _clipLength.ValueChanged += (_, _) =>
-        {
-            ShowClipLength(_clipLength.Value);
-            if (_clipLength.Value != _app.ClipSeconds) _app.SetOptions(c => c.ClipSeconds = _clipLength.Value);
-        };
-        lengthRow.Controls.Add(lengthLabel, 0, 0);
-        lengthRow.Controls.Add(_clipLength, 1, 0);
-        lengthRow.Controls.Add(_clipValue, 2, 0);
-        Span(clips, lengthRow, 1);
-        _clipInfo = new InfoIcon();
-        Section(left, "Clips", clips, infoIcon: _clipInfo);
+        Section(left, "Clips", clips, info: "Clips are MP4 (H.264, 30 fps) and record for as long as you like, about 38 MB a minute. " +
+            "They stop by themselves only if the disk gets nearly full (under 1 GB free), and keep what was recorded. " +
+            "They are copied to the clipboard as a file, so you can paste them straight into a chat.");
 
         // ---- right column: what happens next ----
         var right = Column();
@@ -448,16 +426,6 @@ sealed class SettingsForm : Form
         });
     }
 
-    // The value next to the slider and the help under it follow the slider while it moves.
-    void ShowClipLength(int seconds)
-    {
-        _clipValue.Text = seconds < 60 ? $"{seconds} s" : "1 min";
-        int mb = Math.Max(1, (int)Math.Ceiling(seconds * 0.65)); // 5 Mbit/s at most, plus audio
-        string upTo = seconds == 1 ? "1 second" : seconds < 60 ? $"{seconds} seconds" : "1 minute";
-        _clipInfo.Info = $"Clips are MP4 (H.264, 30 fps) and stop by themselves after {upTo}: about {mb} MB at most. " +
-            "They are copied to the clipboard as a file, so you can paste them straight into a chat.";
-    }
-
     void Browse()
     {
         using var dlg = new FolderBrowserDialog { Description = "Where Cropodile saves screenshots", UseDescriptionForTitle = true, InitialDirectory = _app.Folder, ShowNewFolderButton = true };
@@ -494,7 +462,6 @@ sealed class SettingsForm : Form
         _crosshair.SetSilently(_app.Crosshair);
         _windows.SetSilently(_app.DetectWindows);
         _audio.SetSilently(_app.RecordAudio);
-        if (_clipLength.Value != _app.ClipSeconds) _clipLength.Value = _app.ClipSeconds; else ShowClipLength(_app.ClipSeconds);
 
         var up = _app.Updates;
         _updateButton.Text = up.Installing ? $"Updating... {up.Percent}%" : up.Checking ? "Checking..."

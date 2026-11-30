@@ -67,14 +67,17 @@ combinations work). Esc cancels, Backspace turns that hotkey off.
 - a ring fills for one second, then recording starts the moment it ends (the encoder gets ready while
   the ring fills, so nothing is lost at the start). A green frame shows what is recorded, and a
   small pill under it shows the time, **Stop** and **Cancel**. None of them appear in the video;
-- press the hotkey again or **Stop** to keep the clip, **Esc** or **Cancel** to throw it away. It
-  stops by itself after **15 seconds**, or the length you pick with **Longest clip** in Settings
-  (1 second to 1 minute);
+- press the hotkey again or **Stop** to keep the clip, **Esc** or **Cancel** to throw it away. There
+  is no length limit: the video goes straight to disk, so memory use stays flat however long you
+  record. It stops by itself only when the disk gets nearly full (under 1 GB free), and keeps what
+  was recorded;
 - the clip is handled like a screenshot: saved as an MP4 in your folder (`firefox_65t96uufnH.mp4`),
   copied to the clipboard as a file (paste it straight into Discord or a chat), with the preview and
   the sound;
 - MP4 (H.264, 30 fps, the pointer included), made with Windows' own encoder. Big areas are scaled
-  down to about 1080p, so a full 15-second clip stays around 10 MB (a minute, around 40 MB);
+  down to about 1080p, so 15 seconds is around 10 MB and a minute around 38 MB. The MP4 is written
+  in small self-contained pieces (fragmented MP4), so a recording cut short by a crash or a power cut
+  still plays up to its last seconds;
 - **Record system audio** (Settings > Clips, off by default) adds what your PC plays: game, video,
   call. Never the microphone.
 
@@ -87,7 +90,8 @@ combinations work). Esc cancels, Backspace turns that hotkey off.
   **right-click** to take the text back off the clipboard. Middle-click does nothing.
 
 Window captures cut out just the window (no shadow), with transparent rounded corners on
-Windows 11. In a capture across monitors of different heights, the corners that belong to no
+Windows 11. When another window covers part of it, Cropodile asks the window to draw itself, so you
+get that window alone, nothing in front (if an app cannot draw itself, the screen crop is used). In a capture across monitors of different heights, the corners that belong to no
 screen are transparent.
 
 The tray menu has the captures, the clip and Grab text, **Open screenshots folder**, **Settings**, **Start with
@@ -115,7 +119,7 @@ The only thing Cropodile sends anywhere is that request for the latest release (
   "RegionHotkey": "Shift+Alt+S", "FullscreenHotkey": "Ctrl+PrintScreen", "WindowHotkey": "Ctrl+Shift+Alt+PrintScreen",
   "CopyToClipboard": true, "SaveToFile": true, "Folder": "C:\\Users\\you\\Pictures\\Screenshots", "AppNamePrefix": true,
   "ShowToast": true, "PlaySound": true, "Magnifier": true, "Crosshair": true, "DetectWindows": true,
-  "RecordHotkey": "Shift+Alt+R", "RecordAudio": false, "ClipSeconds": 15, "TextHotkey": "Shift+Alt+T"
+  "RecordHotkey": "Shift+Alt+R", "RecordAudio": false, "TextHotkey": "Shift+Alt+T"
 }
 ```
 

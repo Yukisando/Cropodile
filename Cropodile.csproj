@@ -20,7 +20,7 @@
     <Company>ColdSnap</Company>
     <Authors>ColdSnap</Authors>
     <Copyright>Copyright © ColdSnap</Copyright>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
 
     <!-- No PDB, no local paths baked into the binary -->
     <DebugType>none</DebugType>

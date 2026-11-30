@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace Cropodile.Capture;
 
-public sealed record RecordingResult(string Path, Bitmap Thumbnail, Rectangle Bounds, TimeSpan Duration, bool HasAudio) : IDisposable
+public sealed record RecordingResult(string Path, Bitmap Thumbnail, Rectangle Bounds, TimeSpan Duration, bool HasAudio, bool StoppedLowDisk = false) : IDisposable
 {
     public void Dispose() => Thumbnail.Dispose();
 }
@@ -41,7 +41,7 @@ public sealed class ScreenRecorder
 
     readonly Plan _plan;
     readonly bool _audio;
-    readonly TimeSpan _max;
+    readonly TimeSpan? _max; // null: until Stop (the disk guard still applies)
     readonly string _path;
     readonly Stopwatch _clock = new();
     Thread? _thread;
@@ -51,7 +51,10 @@ public sealed class ScreenRecorder
 
     public event Action<RecordingResult?, Exception?>? Finished;
 
-    public ScreenRecorder(Plan plan, bool audio, TimeSpan max, string path)
+    // Recording stops by itself, keeping what it has, when the clip's drive has less than this free.
+    public const long MinFreeBytes = 1L << 30;
+
+    public ScreenRecorder(Plan plan, bool audio, TimeSpan? max, string path)
     {
         _plan = plan;
         _audio = audio;
@@ -60,7 +63,14 @@ public sealed class ScreenRecorder
     }
 
     public TimeSpan Elapsed => _clock.Elapsed;
-    public TimeSpan Max => _max;
+    public TimeSpan? Max => _max;
+    public bool StoppedLowDisk { get; private set; }
+
+    long FreeBytes()
+    {
+        try { return new DriveInfo(System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(_path))!).AvailableFreeSpace; }
+        catch { return long.MaxValue; } // unknown: don't stop for it
+    }
     public bool UsedGpu { get; private set; }
     public Task Prepared => _prepared.Task;
     public TimeSpan FirstFrameAfter { get; private set; } // from Go to the first frame written (tools/Probe)
@@ -87,6 +97,8 @@ public sealed class ScreenRecorder
         IntPtr screen = IntPtr.Zero, mem = IntPtr.Zero, dib = IntPtr.Zero, old = IntPtr.Zero;
         try
         {
+            if (FreeBytes() < MinFreeBytes)
+                throw new IOException($"Less than 1 GB free on {System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(_path))}: free some space to record.");
             audio = _audio ? LoopbackAudio.TryOpen() : null;
             // Windows' software H.264 encoder: ready in ~50 ms where the GPU encoders took 1-3 s to start (the old delay after
             // the ring), and still ~7 ms a frame at 1080p on a laptop, far inside the 33 ms a frame at 30 fps.
@@ -125,10 +137,15 @@ public sealed class ScreenRecorder
                 var a = audio;
                 a.Start((pcm, t) => { try { writer.WriteAudio(pcm, t); } catch { } }, Now100ns);
             }
-            long frame = 0, frameLen = 10_000_000 / Fps;
-            while (!_stop && _clock.Elapsed < _max)
+            long frame = 0, frameLen = 10_000_000 / Fps, nextDiskCheck = 20_000_000;
+            while (!_stop && (_max == null || _clock.Elapsed < _max))
             {
                 long t = Now100ns();
+                if (t >= nextDiskCheck) // every 2 s: a long clip must never fill the disk
+                {
+                    nextDiskCheck = t + 20_000_000;
+                    if (FreeBytes() < MinFreeBytes) { StoppedLowDisk = true; break; }
+                }
                 if (gpu != null)
                 {
                     Native.GdiFlush();
@@ -153,7 +170,7 @@ public sealed class ScreenRecorder
                 int sleep = (int)((next - now) / 10_000);
                 if (sleep > 0) Thread.Sleep(sleep);
             }
-            var duration = _clock.Elapsed < _max ? _clock.Elapsed : _max;
+            var duration = _max is { } max && _clock.Elapsed > max ? max : _clock.Elapsed;
             audio?.Stop();
             if (_cancel)
             {
@@ -166,7 +183,7 @@ public sealed class ScreenRecorder
             writer.Finish();
             writer.Dispose();
             writer = null;
-            Finished?.Invoke(new RecordingResult(_path, thumb ?? new Bitmap(w, h), cap, duration, audio != null), null);
+            Finished?.Invoke(new RecordingResult(_path, thumb ?? new Bitmap(w, h), cap, duration, audio != null, StoppedLowDisk), null);
             thumb = null;
         }
         catch (Exception e)

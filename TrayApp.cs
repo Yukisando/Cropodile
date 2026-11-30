@@ -11,9 +11,6 @@ sealed class Config
     public string RecordHotkey { get; set; } = "Shift+Alt+R";
     public string TextHotkey { get; set; } = "Shift+Alt+T";
     public bool RecordAudio { get; set; }
-    public int ClipSeconds { get; set; } = DefaultClipSeconds;
-
-    public const int MinClipSeconds = 1, MaxClipSeconds = 60, DefaultClipSeconds = 15;
     public bool CopyToClipboard { get; set; } = true;
     public bool SaveToFile { get; set; } = true;
     public string Folder { get; set; } = Output.DefaultFolder;
@@ -64,7 +61,6 @@ sealed class Config
                     case "recordhotkey" when s != null && Hotkey.Parse(s) != null: c.RecordHotkey = s; break;
                     case "texthotkey" when s != null && Hotkey.Parse(s) != null: c.TextHotkey = s; break;
                     case "recordaudio" when b != null: c.RecordAudio = b.Value; break;
-                    case "clipseconds" when v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var secs): c.ClipSeconds = Math.Clamp(secs, MinClipSeconds, MaxClipSeconds); break;
                     case "folder" when !string.IsNullOrWhiteSpace(s): c.Folder = Environment.ExpandEnvironmentVariables(s); break;
                     case "copytoclipboard" when b != null: c.CopyToClipboard = b.Value; break;
                     case "savetofile" when b != null: c.SaveToFile = b.Value; break;
@@ -103,7 +99,6 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
 {
     static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window, CaptureMode.Record, CaptureMode.Text];
     const int EscId = 99;
-    TimeSpan MaxClip => TimeSpan.FromSeconds(Math.Clamp(_cfg.ClipSeconds, Config.MinClipSeconds, Config.MaxClipSeconds));
 
     readonly Config _cfg = Config.Load();
     readonly NotifyIcon _icon;
@@ -249,7 +244,8 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     ScreenRecorder? _recorder;
     CancellationTokenSource? _countdownCancel;
 
-    // Hotkey once: pick the area, a 1-second ring, then record (at most 15 s). The hotkey again (or Stop) keeps the
+    // Hotkey once: pick the area, a 1-second ring, then record, as long as you like (it stops by itself only when
+    // the disk is nearly full, keeping the clip). The hotkey again (or Stop) keeps the
     // clip; Esc (or Cancel) throws it away. The finished MP4 is handled like a screenshot.
     async Task Record()
     {
@@ -268,7 +264,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             string app;
             using (var snap = Snapshot.Take())
             {
-                var hint = $"Pick what to record (up to {(int)MaxClip.TotalSeconds} s)  ·  Esc cancels";
+                var hint = "Pick what to record  ·  Esc cancels";
                 sel = await RegionPicker.Pick(snap, new PickerOptions(_cfg.Magnifier, _cfg.Crosshair, _cfg.DetectWindows, hint));
                 if (sel == null) return;
                 layout = snap.Layout;
@@ -281,7 +277,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             var temp = Output.TempClipPath(app);
             session = new RecordingSession(plan.Capture, layout);
             // the recorder gets ready (encoder, GPU capture, audio) while the ring fills, and starts the moment it ends
-            recorder = new ScreenRecorder(plan, _cfg.RecordAudio, MaxClip, temp);
+            recorder = new ScreenRecorder(plan, _cfg.RecordAudio, null, temp); // no length limit: until Stop, or the disk gets nearly full
             var done = new TaskCompletionSource<(RecordingResult?, Exception?)>(TaskCreationOptions.RunContinuationsAsynchronously);
             recorder.Finished += (r, e) => done.TrySetResult((r, e));
             recorder.Start();
@@ -350,8 +346,9 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             (true, false) => "Copied to the clipboard",
             _ => "Not copied or saved (see Settings)",
         };
-        string time = ((int)len.TotalMinutes).ToString() + ":" + len.Seconds.ToString("00");
-        Toast.Show(r.Thumbnail, path, problem.Length == 0 ? "Recorded!" : "Recorded, with a problem",
+        string time = len.TotalHours >= 1 ? $"{(int)len.TotalHours}:{len.Minutes:00}:{len.Seconds:00}" : $"{(int)len.TotalMinutes}:{len.Seconds:00}";
+        if (r.StoppedLowDisk) ShowError("Recording stopped: less than 1 GB left on the disk. The clip is kept.");
+        Toast.Show(r.Thumbnail, path, r.StoppedLowDisk ? "Recorded (disk almost full)" : problem.Length == 0 ? "Recorded!" : "Recorded, with a problem",
             time + "  ·  " + mb.ToString("0.0") + " MB  ·  " + what, r.Bounds);
     }
 
@@ -511,7 +508,6 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     public bool Crosshair => _cfg.Crosshair;
     public bool DetectWindows => _cfg.DetectWindows;
     public bool RecordAudio => _cfg.RecordAudio;
-    public int ClipSeconds => (int)MaxClip.TotalSeconds;
     public bool StartWithWindows => _autostartOn;
 
     public void SetOptions(Action<Config> change)

@@ -25,6 +25,9 @@ public sealed class Mp4Writer : IDisposable
         MF.Check(MF.MFStartup(0x00020070, 0));
         MF.Check(MF.MFCreateAttributes(out var attrs, 2));
         attrs.SetUINT32(MF.MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, hardware ? 1u : 0u);
+        // Fragmented MP4: written in small self-contained pieces, so a clip cut short by a crash or a power cut still
+        // plays up to its last seconds (a plain MP4 is unreadable until it is finished). Players, browsers, Discord read it.
+        attrs.SetGUID(MF.MF_TRANSCODE_CONTAINERTYPE, MF.MFTranscodeContainerType_FMPEG4);
         MF.Check(MF.MFCreateSinkWriterFromURL(path, IntPtr.Zero, attrs, out _writer));
         Marshal.ReleaseComObject(attrs);
 
@@ -184,6 +187,8 @@ static class MF
     [DllImport("mfreadwrite.dll", CharSet = CharSet.Unicode)]
     public static extern int MFCreateSinkWriterFromURL(string url, IntPtr byteStream, IMFAttributes attrs, out IMFSinkWriter writer);
 
+    public static readonly Guid MF_TRANSCODE_CONTAINERTYPE = new("150ff23f-4abc-478b-ac4f-e1916fba1cca");
+    public static readonly Guid MFTranscodeContainerType_FMPEG4 = new("9ba876f1-419f-4b77-a1e0-35959d9d4004");
     public static readonly Guid MF_MT_MAJOR_TYPE = new("48eba18e-f8c9-4687-bf11-0a74c9f96a8f");
     public static readonly Guid MF_MT_SUBTYPE = new("f7e34c9a-42e8-4714-b74b-cb29d72c35e5");
     public static readonly Guid MF_MT_AVG_BITRATE = new("20332624-fb0d-4d9e-bd0d-cbf6786c102e");

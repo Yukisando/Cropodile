@@ -242,6 +242,31 @@ if (args.Length > 1 && args[1] == "encspeed")
     File.WriteAllLines(Path.Combine(outDir, "encspeed.txt"), lines);
     return;
 }
+if (args.Length > 1 && args[1] == "covered")
+{
+    // A green window half covered by a magenta one: the clicked-window capture must show only green.
+    var a = new Form { FormBorderStyle = FormBorderStyle.Sizable, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(200, 200, 600, 400), BackColor = Color.FromArgb(40, 160, 90), Text = "Probe A" };
+    var b = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(450, 300, 500, 300), BackColor = Color.Magenta, TopMost = true, ShowInTaskbar = false };
+    a.Show(); b.Show();
+    for (int i = 0; i < 30; i++) { Application.DoEvents(); Thread.Sleep(15); }
+    var wa = WindowInfo.From(a.Handle)!; var wb = WindowInfo.From(b.Handle)!;
+    var lines = new List<string> { $"covered: {Captures.Covered([wb, wa], wa)}, not covered when alone: {!Captures.Covered([wa], wa)}" };
+    using (var img = Captures.WindowImage(wa))
+    {
+        if (img == null) lines.Add("window image: null");
+        else
+        {
+            int magenta = 0, green = 0;
+            for (int y = 0; y < img.Height; y += 4) for (int x = 0; x < img.Width; x += 4)
+            { var c = img.GetPixel(x, y); if (c.R > 200 && c.B > 200 && c.G < 60) magenta++; if (c.G == 160 && c.R == 40) green++; }
+            lines.Add($"window image {img.Width}x{img.Height} (frame {wa.Bounds.Size}), magenta samples {magenta}, green samples {green}");
+            img.Save(Path.Combine(outDir, "covered.png"));
+        }
+    }
+    a.Close(); b.Close();
+    File.WriteAllLines(Path.Combine(outDir, "covered.txt"), lines);
+    return;
+}
 if (args.Length > 2 && args[1] == "ocr")
 {
     // dotnet run --project tools/Probe -- <outDir> ocr <image.png>: the text Text grab would copy
@@ -350,7 +375,6 @@ sealed class FakeHost : ISettingsHost
     public bool Crosshair => true;
     public bool DetectWindows => true;
     public bool RecordAudio => false;
-    public int ClipSeconds => 15;
     public bool StartWithWindows => false;
     public void SetOptions(Action<Config> change) { }
     public void SetStartWithWindows(bool on) { }

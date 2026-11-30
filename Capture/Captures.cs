@@ -19,7 +19,9 @@ public static class Captures
         using var snap = Snapshot.Take();
         var sel = await RegionPicker.Pick(snap, options);
         if (sel == null) return null;
-        var img = snap.Crop(sel.Bounds);
+        // A clicked window is the window alone, even with another window in front of it.
+        var img = (sel.Kind == SelectionKind.Window && sel.Window != null && Covered(snap.Windows, sel.Window) ? WindowImage(sel.Window) : null)
+            ?? snap.Crop(sel.Bounds);
         string app = sel.Window?.ProcessName
             ?? (sel.Kind == SelectionKind.Region ? AppUnder(snap, sel.Bounds) : null)
             ?? foregroundApp;
@@ -43,9 +45,62 @@ public static class Captures
         using var snap = Snapshot.Take(withWindows: false);
         var r = Rectangle.Intersect(w.Bounds, snap.Layout.Bounds);
         if (r.Width <= 0 || r.Height <= 0) return null;
-        var img = snap.Crop(r);
+        var img = (r == w.Bounds && Covered(WindowInfo.List(), w) ? WindowImage(w) : null) ?? snap.Crop(r);
         RoundCorners(img, w, r, snap.Layout);
         return new CaptureResult(img, r, SelectionKind.Window, w.ProcessName);
+    }
+
+    // Another window in front of w overlaps it (the list is front to back).
+    internal static bool Covered(IReadOnlyList<WindowInfo> windows, WindowInfo w)
+    {
+        foreach (var other in windows)
+        {
+            if (other.Handle == w.Handle) return false;
+            if (other.Bounds.IntersectsWith(w.Bounds)) return true;
+        }
+        return false;
+    }
+
+    // The window as it draws itself (PrintWindow with full content, which also covers browsers and GPU-drawn apps), cut
+    // to its visible frame. Only used when something covers it: the screen crop is exact otherwise (and HDR-correct).
+    // Null when the window cannot draw itself (some apps give back an empty black picture): then the crop is used.
+    internal static unsafe Bitmap? WindowImage(WindowInfo w)
+    {
+        try
+        {
+            if (!Native.GetWindowRect(w.Handle, out var wr)) return null;
+            var full = wr.ToRectangle();
+            var visible = Rectangle.Intersect(full, w.Bounds);
+            if (full.Width <= 0 || full.Height <= 0 || visible.Width <= 0 || visible.Height <= 0) return null;
+            using var whole = new Bitmap(full.Width, full.Height, PixelFormat.Format32bppRgb);
+            using (var g = Graphics.FromImage(whole))
+            {
+                var hdc = g.GetHdc();
+                bool ok;
+                try { ok = Native.PrintWindow(w.Handle, hdc, Native.PW_RENDERFULLCONTENT); }
+                finally { g.ReleaseHdc(hdc); }
+                if (!ok) return null;
+            }
+            var img = whole.Clone(new Rectangle(visible.X - full.X, visible.Y - full.Y, visible.Width, visible.Height), PixelFormat.Format32bppArgb);
+            if (Blank(img)) { img.Dispose(); return null; }
+            return img;
+        }
+        catch { return null; }
+    }
+
+    // Every sampled pixel the same colour: the window drew nothing.
+    static unsafe bool Blank(Bitmap img)
+    {
+        var d = img.LockBits(new Rectangle(Point.Empty, img.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            uint first = *(uint*)d.Scan0;
+            for (int y = 0; y < img.Height; y += Math.Max(1, img.Height / 24))
+                for (int x = 0; x < img.Width; x += Math.Max(1, img.Width / 24))
+                    if (*(uint*)((byte*)d.Scan0 + y * d.Stride + x * 4) != first) return false;
+            return true;
+        }
+        finally { img.UnlockBits(d); }
     }
 
     static string ForegroundApp() =>
