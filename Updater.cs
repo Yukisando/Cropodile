@@ -5,8 +5,11 @@ using System.Text.Json;
 
 namespace Cropodile;
 
-// Updates from the latest GitHub release: download Cropodile.exe next to the running one, check its SHA-256
-// against the digest GitHub publishes, swap the files (a running exe can be renamed, not overwritten) and restart.
+// Updates from the latest GitHub release: download Cropodile.exe next to the running one as Cropodile.exe.new, check
+// its SHA-256 against the digest GitHub publishes, start it and quit. The new copy waits for this one to exit, copies
+// itself over Cropodile.exe and starts that (FinishUpdate).
+// Never rename the running exe: a single-file .NET app loads parts of itself from its own file the first time they are
+// needed, so after a rename those loads fail with FileNotFoundException (the crash seen updating to 1.5.0).
 static class Updater
 {
     public const string Repo = "Yukisando/Cropodile", AssetName = "Cropodile.exe";
@@ -91,11 +94,7 @@ static class Updater
                     return "The download was damaged (checksum mismatch). Try again.";
                 }
             }
-            try { File.Delete(OldPath); } catch { }
-            File.Move(ExePath, OldPath);
-            try { File.Move(NewPath, ExePath); }
-            catch { File.Move(OldPath, ExePath); throw; }
-            return null;
+            return null; // Cropodile.exe.new is ready; StartNew hands over to it
         }
         catch (UnauthorizedAccessException)
         {
@@ -109,35 +108,38 @@ static class Updater
         }
     }
 
-    public const string RelaunchFlag = "--relaunch";
+    public const string RelaunchFlag = "--relaunch", FinishFlag = "--finish-update";
 
-    // Starts the new exe; it waits for our single-instance lock.
+    // Starts the downloaded Cropodile.exe.new, which finishes the update once we have quit.
     public static string? StartNew()
     {
         try
         {
-            Process.Start(new ProcessStartInfo(ExePath, RelaunchFlag) { UseShellExecute = false })?.Dispose();
+            Process.Start(new ProcessStartInfo(NewPath) { ArgumentList = { FinishFlag, ExePath }, UseShellExecute = false })?.Dispose();
             return null;
         }
         catch (Exception e)
         {
-            RollBack();
+            try { File.Delete(NewPath); } catch { }
             return "The new version did not start: " + e.Message;
         }
     }
 
-    static void RollBack()
+    // Runs in Cropodile.exe.new: wait for the old Cropodile to exit, copy this exe over it, start it. If the copy keeps
+    // failing, the old version starts again (it will offer the update again later).
+    public static void FinishUpdate(string target)
     {
-        try
+        using (var m = SingleInstance.Acquire(15000)) { try { m?.ReleaseMutex(); } catch { } }
+        var self = Environment.ProcessPath!;
+        for (int i = 0; i < 40; i++)
         {
-            if (!File.Exists(OldPath)) return;
-            File.Delete(ExePath);
-            File.Move(OldPath, ExePath);
+            try { File.Copy(self, target, overwrite: true); break; }
+            catch { Thread.Sleep(250); } // the old process may still hold its file for a moment
         }
-        catch { }
+        try { Process.Start(new ProcessStartInfo(target, RelaunchFlag) { UseShellExecute = false })?.Dispose(); } catch { }
     }
 
-    // The previous exe stays behind as Cropodile.exe.old until the next start.
+    // Leftovers: Cropodile.exe.new (the helper that finished the update) and .old (from versions before 1.6.0).
     public static void CleanUp()
     {
         try { File.Delete(OldPath); } catch { }

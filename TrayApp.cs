@@ -615,16 +615,21 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
 
     void UpdateUi()
     {
-        _region.Text = MenuText("Capture region", CaptureMode.Region);
-        _fullscreen.Text = MenuText("Capture all screens", CaptureMode.Fullscreen);
-        _window.Text = MenuText("Capture active window", CaptureMode.Window);
-        _textItem.Text = MenuText("Grab text", CaptureMode.Text);
-        _recordItem.Text = _recorder != null ? MenuText("Stop recording", CaptureMode.Record) : MenuText("Record a clip", CaptureMode.Record);
+        SetMenu(_region, "Capture region", CaptureMode.Region);
+        SetMenu(_fullscreen, "Capture all screens", CaptureMode.Fullscreen);
+        SetMenu(_window, "Capture active window", CaptureMode.Window);
+        SetMenu(_textItem, "Grab text", CaptureMode.Text);
+        SetMenu(_recordItem, _recorder != null ? "Stop recording" : "Record a clip", CaptureMode.Record);
         _autostart.Checked = _autostartOn;
         _settings?.RefreshState();
     }
 
-    string MenuText(string text, CaptureMode m) => HotkeyOf(m) is { IsNone: false } hk ? $"{text}\t{hk.Display}" : text;
+    // The hotkey goes in the menu's shortcut column, with a clear gap after the action's name.
+    void SetMenu(ToolStripMenuItem item, string text, CaptureMode m)
+    {
+        item.Text = text;
+        item.ShortcutKeyDisplayString = HotkeyOf(m) is { IsNone: false } hk ? "        " + hk.Display : null;
+    }
 
     void ShowSettings()
     {
