@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Cropodile.Capture;
 
 // Writes an H.264 (+ optional AAC) MP4 with Windows' own Media Foundation sink writer: no codec ships with Cropodile,
-// and the GPU's hardware encoder is used when there is one. Video frames come in as top-down 32-bit BGRA; the sink
+// and the GPU's encoder when asked (`hardware`; clips use the software one, see ScreenRecorder). Video frames come in as top-down 32-bit BGRA; the sink
 // writer converts them to the encoder's format. Audio comes in as 16-bit PCM. Thread-safe: video and audio can be
 // written from different threads.
 public sealed class Mp4Writer : IDisposable
@@ -16,7 +16,7 @@ public sealed class Mp4Writer : IDisposable
     readonly object _lock = new();
     bool _finished;
 
-    public Mp4Writer(string path, int width, int height, int fps, int bitrate, AudioFormat? audio)
+    public Mp4Writer(string path, int width, int height, int fps, int bitrate, AudioFormat? audio, bool hardware = true)
     {
         if (width % 2 != 0 || height % 2 != 0) throw new ArgumentException("Video size must be even.");
         _width = width;
@@ -24,7 +24,7 @@ public sealed class Mp4Writer : IDisposable
         _audioFormat = audio;
         MF.Check(MF.MFStartup(0x00020070, 0));
         MF.Check(MF.MFCreateAttributes(out var attrs, 2));
-        attrs.SetUINT32(MF.MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1);
+        attrs.SetUINT32(MF.MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, hardware ? 1u : 0u);
         MF.Check(MF.MFCreateSinkWriterFromURL(path, IntPtr.Zero, attrs, out _writer));
         Marshal.ReleaseComObject(attrs);
 

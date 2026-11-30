@@ -18,6 +18,7 @@ interface ISettingsHost
     bool Crosshair { get; }
     bool DetectWindows { get; }
     bool RecordAudio { get; }
+    int ClipSeconds { get; }
     bool StartWithWindows { get; }
     void SetOptions(Action<Config> change);
     void SetStartWithWindows(bool on);
@@ -31,12 +32,13 @@ interface ISettingsHost
 sealed class SettingsForm : Form
 {
     const int CardWidth = 400, Inner = CardWidth - 32;
-    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window, CaptureMode.Record];
+    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window, CaptureMode.Record, CaptureMode.Text];
 
     readonly ISettingsHost _app;
     readonly Dictionary<CaptureMode, Pill> _keys = [];
     readonly Dictionary<CaptureMode, ModernButton> _records = [];
-    readonly Label _hotkeyHint, _updateHint, _prefixExample;
+    readonly Label _hotkeyHint, _updateHint, _prefixExample, _clipHelp, _clipValue;
+    readonly ModernSlider _clipLength = new() { Minimum = Config.MinClipSeconds, Maximum = Config.MaxClipSeconds, AccessibleName = "Longest clip, in seconds" };
     readonly ModernButton _updateButton;
     readonly InputBox _folder = new();
     readonly ToggleSwitch _copy = new() { AccessibleName = "Copy to the clipboard" }, _save = new() { AccessibleName = "Save to the folder" },
@@ -93,7 +95,7 @@ sealed class SettingsForm : Form
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         int row = 0;
-        foreach (var (mode, text) in new[] { (CaptureMode.Region, "Region"), (CaptureMode.Fullscreen, "All screens"), (CaptureMode.Window, "Active window"), (CaptureMode.Record, "Record a clip") })
+        foreach (var (mode, text) in new[] { (CaptureMode.Region, "Region"), (CaptureMode.Fullscreen, "All screens"), (CaptureMode.Window, "Active window"), (CaptureMode.Record, "Record a clip"), (CaptureMode.Text, "Grab text") })
         {
             int top = row == 0 ? 0 : 8;
             var label = Lbl(text, Theme.Body, false, 0, new Padding(0, top, 8, 0));
@@ -119,10 +121,33 @@ sealed class SettingsForm : Form
         var clips = new Card();
         _audio.CheckedChanged += (_, _) => _app.SetOptions(c => c.RecordAudio = _audio.Checked);
         Span(clips, ToggleRow("Record system audio", _audio, 0), 0);
-        Span(clips, Lbl("Pick an area, a ring fills for a second, then it records: up to 15 seconds, as an MP4 (about 10 MB at most). " +
-            "Press the hotkey again or Stop to keep it, Esc or Cancel to throw it away. Audio is what your PC plays, never the microphone.",
-            Theme.Caption, true, Inner, new Padding(0, 8, 0, 0)), 1);
+        var lengthRow = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = new Padding(0, 12, 0, 0), Anchor = AnchorStyles.Left | AnchorStyles.Right };
+        lengthRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        lengthRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var lengthLabel = Lbl("Longest clip", Theme.Body, false, 0, Padding.Empty);
+        lengthLabel.Anchor = AnchorStyles.Left;
+        _clipValue = Lbl("", Theme.Body, false, 0, Padding.Empty);
+        _clipValue.Anchor = AnchorStyles.Right;
+        lengthRow.Controls.Add(lengthLabel, 0, 0);
+        lengthRow.Controls.Add(_clipValue, 1, 0);
+        Span(clips, lengthRow, 1);
+        _clipLength.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _clipLength.Margin = new Padding(0, 4, 0, 0);
+        _clipLength.ValueChanged += (_, _) =>
+        {
+            ShowClipLength(_clipLength.Value);
+            if (_clipLength.Value != _app.ClipSeconds) _app.SetOptions(c => c.ClipSeconds = _clipLength.Value);
+        };
+        Span(clips, _clipLength, 2);
+        _clipHelp = Lbl("", Theme.Caption, true, Inner, new Padding(0, 8, 0, 0));
+        Span(clips, _clipHelp, 3);
         Section(left, "Clips", clips);
+
+        var grab = new Card();
+        Span(grab, Lbl("Pick an area and the text in it goes to the clipboard, read by Windows itself, on this PC. " +
+            "Click the preview to open the text in your editor, right-click it to take the text off the clipboard.",
+            Theme.Caption, true, Inner, Padding.Empty), 0);
+        Section(left, "Grab text", grab);
 
         var how = new Card();
         Span(how, Lbl("Drag a rectangle anywhere, across screens too, or click a window to take just that window. " +
@@ -395,6 +420,16 @@ sealed class SettingsForm : Form
         });
     }
 
+    // The value next to the slider and the help under it follow the slider while it moves.
+    void ShowClipLength(int seconds)
+    {
+        _clipValue.Text = seconds < 60 ? $"{seconds} s" : "1 min";
+        int mb = Math.Max(1, (int)Math.Ceiling(seconds * 0.65)); // 5 Mbit/s at most, plus audio
+        string upTo = seconds == 1 ? "1 second" : seconds < 60 ? $"{seconds} seconds" : "1 minute";
+        _clipHelp.Text = $"Pick an area, a ring fills for a second, then it records: up to {upTo}, as an MP4 (about {mb} MB at most). " +
+            "Press the hotkey again or Stop to keep it, Esc or Cancel to throw it away. Audio is what your PC plays, never the microphone.";
+    }
+
     void Browse()
     {
         using var dlg = new FolderBrowserDialog { Description = "Where Cropodile saves screenshots", UseDescriptionForTitle = true, InitialDirectory = _app.Folder, ShowNewFolderButton = true };
@@ -431,6 +466,7 @@ sealed class SettingsForm : Form
         _crosshair.SetSilently(_app.Crosshair);
         _windows.SetSilently(_app.DetectWindows);
         _audio.SetSilently(_app.RecordAudio);
+        if (_clipLength.Value != _app.ClipSeconds) _clipLength.Value = _app.ClipSeconds; else ShowClipLength(_app.ClipSeconds);
 
         var up = _app.Updates;
         _updateButton.Text = up.Installing ? $"Updating... {up.Percent}%" : up.Checking ? "Checking..."

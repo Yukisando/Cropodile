@@ -9,7 +9,11 @@ sealed class Config
     public string FullscreenHotkey { get; set; } = "Ctrl+PrintScreen";
     public string WindowHotkey { get; set; } = "Ctrl+Shift+Alt+PrintScreen";
     public string RecordHotkey { get; set; } = "Shift+Alt+R";
+    public string TextHotkey { get; set; } = "Shift+Alt+T";
     public bool RecordAudio { get; set; }
+    public int ClipSeconds { get; set; } = DefaultClipSeconds;
+
+    public const int MinClipSeconds = 1, MaxClipSeconds = 60, DefaultClipSeconds = 15;
     public bool CopyToClipboard { get; set; } = true;
     public bool SaveToFile { get; set; } = true;
     public string Folder { get; set; } = Output.DefaultFolder;
@@ -55,7 +59,9 @@ sealed class Config
                     case "fullscreenhotkey" when s != null && Hotkey.Parse(s) != null: c.FullscreenHotkey = s; break;
                     case "windowhotkey" when s != null && Hotkey.Parse(s) != null: c.WindowHotkey = s; break;
                     case "recordhotkey" when s != null && Hotkey.Parse(s) != null: c.RecordHotkey = s; break;
+                    case "texthotkey" when s != null && Hotkey.Parse(s) != null: c.TextHotkey = s; break;
                     case "recordaudio" when b != null: c.RecordAudio = b.Value; break;
+                    case "clipseconds" when v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var secs): c.ClipSeconds = Math.Clamp(secs, MinClipSeconds, MaxClipSeconds); break;
                     case "folder" when !string.IsNullOrWhiteSpace(s): c.Folder = Environment.ExpandEnvironmentVariables(s); break;
                     case "copytoclipboard" when b != null: c.CopyToClipboard = b.Value; break;
                     case "savetofile" when b != null: c.SaveToFile = b.Value; break;
@@ -83,7 +89,7 @@ sealed class Config
     }
 }
 
-enum CaptureMode { Region, Fullscreen, Window, Record }
+enum CaptureMode { Region, Fullscreen, Window, Record, Text } // the number + 1 is the hotkey id: add new modes at the end
 
 enum HotkeyState { Off, Ready, InUse }
 
@@ -91,13 +97,13 @@ sealed record UpdateInfo(Updater.Release? Available, bool Checking, bool Install
 
 sealed class TrayApp : ApplicationContext, ISettingsHost
 {
-    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window, CaptureMode.Record];
+    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window, CaptureMode.Record, CaptureMode.Text];
     const int EscId = 99;
-    static readonly TimeSpan MaxClip = TimeSpan.FromSeconds(15);
+    TimeSpan MaxClip => TimeSpan.FromSeconds(Math.Clamp(_cfg.ClipSeconds, Config.MinClipSeconds, Config.MaxClipSeconds));
 
     readonly Config _cfg = Config.Load();
     readonly NotifyIcon _icon;
-    readonly ToolStripMenuItem _autostart, _region, _fullscreen, _window, _recordItem;
+    readonly ToolStripMenuItem _autostart, _region, _fullscreen, _window, _recordItem, _textItem;
     readonly HotkeyWindow _hotkeys;
     readonly Dictionary<CaptureMode, HotkeyState> _hotkeyState = [];
     readonly Native.HookProc _recordProc;
@@ -114,9 +120,10 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         _fullscreen = new ToolStripMenuItem("Capture all screens", null, (_, _) => Later(CaptureMode.Fullscreen));
         _window = new ToolStripMenuItem("Capture active window", null, (_, _) => Later(CaptureMode.Window));
         _recordItem = new ToolStripMenuItem("Record a clip", null, (_, _) => Later(CaptureMode.Record));
+        _textItem = new ToolStripMenuItem("Grab text", null, (_, _) => Later(CaptureMode.Text));
         _autostart = new ToolStripMenuItem("Start with Windows", null, (_, _) => SetStartWithWindows(!_autostart!.Checked));
         menu.Items.AddRange([
-            _region, _fullscreen, _window, _recordItem, new ToolStripSeparator(),
+            _region, _fullscreen, _window, _recordItem, _textItem, new ToolStripSeparator(),
             new ToolStripMenuItem("Open screenshots folder", null, (_, _) => Output.OpenFolder(_cfg.Folder)),
             new ToolStripMenuItem("Settings...", null, (_, _) => ShowSettings()),
             _autostart, new ToolStripSeparator(),
@@ -154,6 +161,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     public async Task Capture(CaptureMode mode)
     {
         if (mode == CaptureMode.Record) { await Record(); return; }
+        if (mode == CaptureMode.Text) { await GrabText(); return; }
         if (_busy || _record != null) return;
         _busy = true;
         try
@@ -214,6 +222,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         if (_busy || _record != null) return;
         _busy = true;
         RecordingSession? session = null;
+        ScreenRecorder? recorder = null;
         try
         {
             var fg = Native.GetAncestor(Native.GetForegroundWindow(), Native.GA_ROOT);
@@ -235,19 +244,25 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             var plan = ScreenRecorder.PlanFor(sel.Bounds, layout.Bounds);
             var temp = Output.TempClipPath(app);
             session = new RecordingSession(plan.Capture, layout);
-            _countdownCancel = new CancellationTokenSource();
-            Native.RegisterHotKey(_hotkeys.Handle, EscId, Native.MOD_NOREPEAT, (uint)Keys.Escape);
-            bool go = await session.Countdown(_countdownCancel.Token);
-            _countdownCancel = null;
-            if (!go) return;
-
-            var recorder = new ScreenRecorder(plan, _cfg.RecordAudio, MaxClip, temp);
+            // the recorder gets ready (encoder, GPU capture, audio) while the ring fills, and starts the moment it ends
+            recorder = new ScreenRecorder(plan, _cfg.RecordAudio, MaxClip, temp);
             var done = new TaskCompletionSource<(RecordingResult?, Exception?)>(TaskCreationOptions.RunContinuationsAsynchronously);
             recorder.Finished += (r, e) => done.TrySetResult((r, e));
+            recorder.Start();
+            _countdownCancel = new CancellationTokenSource();
+            Native.RegisterHotKey(_hotkeys.Handle, EscId, Native.MOD_NOREPEAT, (uint)Keys.Escape);
+            bool go = await session.Countdown(_countdownCancel.Token, recorder.Prepared);
+            _countdownCancel = null;
+            if (!go)
+            {
+                recorder.Cancel();
+                await done.Task;
+                return;
+            }
+            recorder.Go();
             session.StopClicked += recorder.Stop;
             session.CancelClicked += recorder.Cancel;
             _recorder = recorder;
-            recorder.Start();
             session.ShowControls(recorder);
             UpdateUi();
             var (result, error) = await done.Task;
@@ -263,6 +278,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         catch (Exception e) { ShowError("Recording failed: " + e.Message); }
         finally
         {
+            recorder?.Cancel(); // no-op once it has finished; otherwise its thread must not wait for Go forever
             _recorder = null;
             _countdownCancel = null;
             session?.Dispose();
@@ -303,6 +319,41 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             time + "  ·  " + mb.ToString("0.0") + " MB  ·  " + what, r.Bounds);
     }
 
+    // ---- text grab ----
+
+    // Hotkey, pick an area, and the text in it goes to the clipboard (Windows' own OCR, on this PC). The preview opens
+    // the text in the default editor on a left click; a right click takes it back off the clipboard.
+    async Task GrabText()
+    {
+        if (_busy || _record != null) return;
+        _busy = true;
+        try
+        {
+            var options = new PickerOptions(_cfg.Magnifier, _cfg.Crosshair, _cfg.DetectWindows, "Pick the text to copy  ·  Esc cancels");
+            using var result = await Captures.Region(options);
+            if (result == null) return;
+            string text;
+            try { text = await TextGrab.Read(result.Image); }
+            catch (Exception e) { ShowError(e.Message); return; }
+            if (text.Length == 0)
+            {
+                if (_cfg.ShowToast) Toast.ShowText(result.Image, null, "No text found", "Try a bigger area, or text with more contrast", result.Bounds);
+                return;
+            }
+            string? problem = null;
+            try { Output.CopyText(text); }
+            catch (Exception e) { problem = "Could not copy to the clipboard: " + e.Message; ShowError(problem); }
+            if (_cfg.PlaySound) Output.PlaySnap();
+            if (!_cfg.ShowToast) return;
+            int lines = text.Split('\n').Length, chars = text.Replace("\r", "").Replace("\n", "").Length;
+            string size = lines == 1 ? $"{chars} characters" : $"{lines} lines";
+            Toast.ShowText(result.Image, text, problem == null ? "Text copied!" : "Text found, not copied",
+                $"{size}  ·  {TextGrab.Excerpt(text)}", result.Bounds);
+        }
+        catch (Exception e) { ShowError("Text grab failed: " + e.Message); }
+        finally { _busy = false; }
+    }
+
     // ---- hotkeys ----
 
     public Hotkey HotkeyOf(CaptureMode mode) => Hotkey.Parse(mode switch
@@ -310,6 +361,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         CaptureMode.Region => _cfg.RegionHotkey,
         CaptureMode.Fullscreen => _cfg.FullscreenHotkey,
         CaptureMode.Record => _cfg.RecordHotkey,
+        CaptureMode.Text => _cfg.TextHotkey,
         _ => _cfg.WindowHotkey,
     }) ?? Hotkey.None;
 
@@ -356,6 +408,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             case CaptureMode.Region: _cfg.RegionHotkey = text; break;
             case CaptureMode.Fullscreen: _cfg.FullscreenHotkey = text; break;
             case CaptureMode.Record: _cfg.RecordHotkey = text; break;
+            case CaptureMode.Text: _cfg.TextHotkey = text; break;
             default: _cfg.WindowHotkey = text; break;
         }
     }
@@ -422,6 +475,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     public bool Crosshair => _cfg.Crosshair;
     public bool DetectWindows => _cfg.DetectWindows;
     public bool RecordAudio => _cfg.RecordAudio;
+    public int ClipSeconds => (int)MaxClip.TotalSeconds;
     public bool StartWithWindows => _autostartOn;
 
     public void SetOptions(Action<Config> change)
@@ -517,6 +571,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         _region.Text = MenuText("Capture region", CaptureMode.Region);
         _fullscreen.Text = MenuText("Capture all screens", CaptureMode.Fullscreen);
         _window.Text = MenuText("Capture active window", CaptureMode.Window);
+        _textItem.Text = MenuText("Grab text", CaptureMode.Text);
         _recordItem.Text = _recorder != null ? MenuText("Stop recording", CaptureMode.Record) : MenuText("Record a clip", CaptureMode.Record);
         _autostart.Checked = _autostartOn;
         _settings?.RefreshState();

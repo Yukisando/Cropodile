@@ -153,12 +153,14 @@ if (args.Length > 1 && args[1] == "session")
     async Task RunSession()
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        bool go = await session.Countdown(CancellationToken.None);
-        log.Add($"countdown {go} after {sw.ElapsedMilliseconds} ms");
-        var rec = new ScreenRecorder(plan, false, TimeSpan.FromSeconds(3), Path.Combine(outDir, "session.mp4"));
+        var rec = new ScreenRecorder(plan, args.Length > 2 && args[2] == "audio", TimeSpan.FromSeconds(3), Path.Combine(outDir, "session.mp4"));
         var done = new TaskCompletionSource<(RecordingResult?, Exception?)>(TaskCreationOptions.RunContinuationsAsynchronously);
         rec.Finished += (r, e) => done.TrySetResult((r, e));
         rec.Start();
+        _ = rec.Prepared.ContinueWith(_ => log.Add($"recorder ready after {sw.ElapsedMilliseconds} ms (gpu {rec.UsedGpu})"));
+        bool go = await session.Countdown(CancellationToken.None, rec.Prepared);
+        log.Add($"countdown {go} after {sw.ElapsedMilliseconds} ms");
+        rec.Go();
         session.ShowControls(rec);
         await Task.Delay(1500);
         var pill = session.Pill!;
@@ -166,7 +168,7 @@ if (args.Length > 1 && args[1] == "session")
         using (var b = new Bitmap(pill.Width, pill.Height)) { pill.DrawToBitmap(b, new Rectangle(Point.Empty, pill.Size)); b.Save(Path.Combine(outDir, "pill.png")); }
         using (var grab = Snapshot.Grab(Rectangle.Inflate(plan.Capture, 80, 120))) grab.Save(Path.Combine(outDir, "around.png"));
         var (res, err) = await done.Task;
-        log.Add(err?.ToString() ?? $"recorded {res?.Duration}");
+        log.Add(err?.ToString() ?? $"recorded {res?.Duration}, first frame {rec.FirstFrameAfter.TotalMilliseconds:0} ms after the ring");
         session.Dispose();
         res?.Dispose();
         Application.ExitThread();
@@ -175,6 +177,97 @@ if (args.Length > 1 && args[1] == "session")
     _ = new System.Windows.Forms.Timer { Interval = 50, Enabled = true }.Also(t => t.Tick += async (_, _) => { t.Stop(); await RunSession(); });
     Application.Run(ctx);
     File.WriteAllLines(Path.Combine(outDir, "session.txt"), log);
+    return;
+}
+if (args.Length > 1 && args[1] == "warm")
+{
+    // How long each recorder setup step takes, three times in a row (the first is the cold start).
+    var lines = new List<string>();
+    var th = new Thread(() =>
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var f = Path.Combine(outDir, $"warm{i}.mp4");
+            var w = new Mp4Writer(f, 1280, 720, 30, 3_000_000, null);
+            long mf = sw.ElapsedMilliseconds;
+            w.Dispose();
+            sw.Restart();
+            var sws = new Mp4Writer(f + ".sw.mp4", 1280, 720, 30, 3_000_000, null, hardware: false);
+            long swms = sw.ElapsedMilliseconds;
+            sws.Dispose();
+            try { File.Delete(f + ".sw.mp4"); } catch { }
+            lines.Add($"run {i}: software writer {swms} ms");
+            sw.Restart();
+            var a = LoopbackAudio.TryOpen();
+            long au = sw.ElapsedMilliseconds;
+            a?.Dispose();
+            sw.Restart();
+            var l = DesktopLayout.Current();
+            long lay = sw.ElapsedMilliseconds;
+            lines.Add($"run {i}: mp4 writer {mf} ms, audio {au} ms, layout {lay} ms");
+            try { File.Delete(f); } catch { }
+        }
+    });
+    th.SetApartmentState(ApartmentState.MTA); th.Start(); th.Join();
+    File.WriteAllLines(Path.Combine(outDir, "warm.txt"), lines);
+    return;
+}
+if (args.Length > 1 && args[1] == "encspeed")
+{
+    // 150 frames of 1920x1080 (changing content) through each encoder: ms per frame (33 ms = real time at 30 fps)
+    var lines = new List<string>();
+    var th = new Thread(() =>
+    {
+        foreach (var hw in new[] { false, true })
+        {
+            var f = Path.Combine(outDir, $"enc{hw}.mp4");
+            using var bmp = new Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+            var w = new Mp4Writer(f, 1920, 1080, 30, 5_000_000, null, hw);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 150; i++)
+            {
+                using (var g = Graphics.FromImage(bmp)) { g.Clear(Color.FromArgb(i, 255 - i, 128)); g.DrawString($"frame {i} " + new string('x', i % 40), new Font("Segoe UI", 48), Brushes.White, 100 + i * 3, 300); }
+                var d = bmp.LockBits(new Rectangle(0, 0, 1920, 1080), System.Drawing.Imaging.ImageLockMode.ReadOnly, bmp.PixelFormat);
+                w.WriteVideo(d.Scan0, d.Stride, i * 333_333L, 333_333L);
+                bmp.UnlockBits(d);
+            }
+            long ms = sw.ElapsedMilliseconds;
+            w.Finish(); w.Dispose();
+            lines.Add($"hardware {hw}: {ms / 150.0:0.0} ms per frame, file {new FileInfo(f).Length / 1024} KB");
+            try { File.Delete(f); } catch { }
+        }
+    });
+    th.SetApartmentState(ApartmentState.MTA); th.Start(); th.Join();
+    File.WriteAllLines(Path.Combine(outDir, "encspeed.txt"), lines);
+    return;
+}
+if (args.Length > 2 && args[1] == "ocr")
+{
+    // dotnet run --project tools/Probe -- <outDir> ocr <image.png>: the text Text grab would copy
+    using var img = new Bitmap(args[2]);
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    var text = TextGrab.Read(img).GetAwaiter().GetResult();
+    File.WriteAllText(Path.Combine(outDir, "ocr.txt"), $"{sw.ElapsedMilliseconds} ms, excerpt {TextGrab.Excerpt(text)}{Environment.NewLine}---{Environment.NewLine}{text}");
+    return;
+}
+if (args.Length > 1 && args[1] == "textpreview")
+{
+    // The Text grab preview for an image: dotnet run --project tools/Probe -- <outDir> textpreview <image.png>
+    using var img = new Bitmap(args[2]);
+    var text = TextGrab.Read(img).GetAwaiter().GetResult();
+    foreach (var dark in new[] { false, true })
+    {
+        Theme.ForceDark = dark;
+        Theme.Reload();
+        Toast.ShowText(img, text, "Text copied!", $"{text.Split(Environment.NewLine).Length} lines  ·  {TextGrab.Excerpt(text)}", new Rectangle(100, 100, 100, 100));
+        for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(15); }
+        var t = Toast.Current!;
+        using var bmp = new Bitmap(t.Width, t.Height);
+        t.DrawToBitmap(bmp, new Rectangle(Point.Empty, t.Size));
+        bmp.Save(Path.Combine(outDir, dark ? "text-toast-dark.png" : "text-toast-light.png"));
+        t.Close();
+    }
     return;
 }
 if (args.Length > 1 && args[1] == "audio")
@@ -198,6 +291,7 @@ if (args.Length > 1 && args[1] == "record")
     string report = "";
     rec.Finished += (r, e) => { report = e?.ToString() ?? (r == null ? "cancelled" : $"ok {r.Duration} audio={r.HasAudio} ({LoopbackAudio.LastError}) {new FileInfo(r.Path).Length} bytes plan={plan}"); r?.Thumbnail.Save(Path.Combine(outDir, "clip-thumb.png")); done.Set(); };
     rec.Start();
+    rec.Go();
     done.Wait();
     File.WriteAllText(Path.Combine(outDir, "clip.txt"), report);
     return;
@@ -241,7 +335,7 @@ using (var shot = snap.Crop(Rectangle.FromLTRB(-1800, 200, 1201, 901)))
 
 sealed class FakeHost : ISettingsHost
 {
-    public Hotkey HotkeyOf(CaptureMode m) => Hotkey.Parse(m switch { CaptureMode.Region => "Shift+Alt+S", CaptureMode.Fullscreen => "Ctrl+PrintScreen", CaptureMode.Record => "Shift+Alt+R", _ => "Ctrl+Shift+Alt+PrintScreen" })!.Value;
+    public Hotkey HotkeyOf(CaptureMode m) => Hotkey.Parse(m switch { CaptureMode.Region => "Shift+Alt+S", CaptureMode.Fullscreen => "Ctrl+PrintScreen", CaptureMode.Record => "Shift+Alt+R", CaptureMode.Text => "Shift+Alt+T", _ => "Ctrl+Shift+Alt+PrintScreen" })!.Value;
     public HotkeyState StateOf(CaptureMode m) => m == CaptureMode.Fullscreen ? HotkeyState.InUse : HotkeyState.Ready;
     public void SetHotkey(CaptureMode mode, Hotkey hk) { }
     public void BeginRecord(Action<Hotkey?> done) { }
@@ -256,6 +350,7 @@ sealed class FakeHost : ISettingsHost
     public bool Crosshair => true;
     public bool DetectWindows => true;
     public bool RecordAudio => false;
+    public int ClipSeconds => 15;
     public bool StartWithWindows => false;
     public void SetOptions(Action<Config> change) { }
     public void SetStartWithWindows(bool on) { }

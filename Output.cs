@@ -52,6 +52,35 @@ static class Output
         Clipboard.SetDataObject(data, true, 10, 100);
     }
 
+    // Plain text (text grab).
+    public static void CopyText(string text) => Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, text), true, 10, 100);
+
+    // Takes text grab's text back off the clipboard, only if the clipboard still holds exactly that text.
+    public static void ClearTextIfOurs(string text)
+    {
+        for (int i = 0; i < 10; i++)
+        {
+            try
+            {
+                if (Clipboard.ContainsText() && Clipboard.GetText() == text) Clipboard.Clear();
+                return;
+            }
+            catch { Thread.Sleep(50); }
+        }
+    }
+
+    // The text in a temp .txt, for opening in the default editor.
+    public static string SaveTempText(string text)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "Cropodile");
+        Directory.CreateDirectory(dir);
+        foreach (var old in Directory.EnumerateFiles(dir, "text_*.txt"))
+            try { if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-1)) File.Delete(old); } catch { }
+        var path = Path.Combine(dir, FileName("text", true, ".txt"));
+        File.WriteAllText(path, text, new System.Text.UTF8Encoding(true));
+        return path;
+    }
+
     // Moves a finished clip from the temp folder into the screenshots folder under a ShareX-style name.
     public static string MoveClip(string temp, string folder, string app, bool appPrefix)
     {

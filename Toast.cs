@@ -16,6 +16,8 @@ sealed class Toast : Form
     readonly Bitmap _thumb;
     readonly string _title, _detail;
     readonly string? _path;
+    readonly bool _textMode;
+    readonly string? _text; // text grab: the text that went to the clipboard
     readonly Monitor _monitor;
     readonly float _s;
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
@@ -23,19 +25,29 @@ sealed class Toast : Form
     long _shownAt, _fadeFrom;
     bool _hover, _hoverLink, _hoverClose, _closing;
 
-    public static void Show(Bitmap image, string? path, string title, string detail, Rectangle captureBounds)
+    public static void Show(Bitmap image, string? path, string title, string detail, Rectangle captureBounds) =>
+        Open(image, path, false, null, title, detail, captureBounds);
+
+    // Text grab: left click opens the text in the default editor, right click takes it off the clipboard, middle click
+    // does nothing. `text` is null when nothing was found (a click just closes it).
+    public static void ShowText(Bitmap image, string? text, string title, string detail, Rectangle captureBounds) =>
+        Open(image, null, true, text, title, detail, captureBounds);
+
+    static void Open(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Rectangle captureBounds)
     {
         _current?.Close();
         var layout = DesktopLayout.Current();
         var m = layout.NearestMonitor(new Point(captureBounds.X + captureBounds.Width / 2, captureBounds.Y + captureBounds.Height / 2));
-        _current = new Toast(image, path, title, detail, m);
+        _current = new Toast(image, path, textMode, text, title, detail, m);
         _current.FormClosed += (s, _) => { if (_current == s) _current = null; };
         _current.Show();
     }
 
-    Toast(Bitmap image, string? path, string title, string detail, Monitor m)
+    Toast(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Monitor m)
     {
         _path = path;
+        _textMode = textMode;
+        _text = text;
         _title = title;
         _detail = detail;
         _monitor = m;
@@ -148,6 +160,15 @@ sealed class Toast : Form
     protected override void OnMouseUp(MouseEventArgs e)
     {
         if (_closeRect.Contains(e.Location)) { Close(); return; }
+        if (_textMode)
+        {
+            if (e.Button == MouseButtons.Middle) return;
+            if (e.Button == MouseButtons.Right && _text != null) Output.ClearTextIfOurs(_text);
+            else if (e.Button == MouseButtons.Left && _text != null)
+                try { Output.Open(Output.SaveTempText(_text)); } catch { }
+            Close();
+            return;
+        }
         if (e.Button == MouseButtons.Right)
         {
             if (_path != null) Output.DeleteKeepingClipboard(_path);

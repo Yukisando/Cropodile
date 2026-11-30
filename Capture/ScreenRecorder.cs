@@ -12,6 +12,9 @@ public sealed record RecordingResult(string Path, Bitmap Thumbnail, Rectangle Bo
 // Records a desktop rectangle (physical pixels, any monitors) to an MP4: short clips to show someone something, not a
 // full screen recorder. 30 fps, the pointer drawn in, big areas scaled down to about 1080p, a modest bit rate, and a
 // hard length limit. Runs on its own thread; Finished fires on that thread.
+// Two steps so nothing is lost at the start: Start() sets everything up (encoder, GPU capture, audio) while the ring
+// is still filling, then waits; Go() starts the clock and the first frame at once. Prepared completes when it is
+// ready (or has failed).
 public sealed class ScreenRecorder
 {
     public const int Fps = 30;
@@ -43,6 +46,8 @@ public sealed class ScreenRecorder
     readonly Stopwatch _clock = new();
     Thread? _thread;
     volatile bool _stop, _cancel;
+    readonly ManualResetEventSlim _go = new();
+    readonly TaskCompletionSource _prepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public event Action<RecordingResult?, Exception?>? Finished;
 
@@ -57,6 +62,8 @@ public sealed class ScreenRecorder
     public TimeSpan Elapsed => _clock.Elapsed;
     public TimeSpan Max => _max;
     public bool UsedGpu { get; private set; }
+    public Task Prepared => _prepared.Task;
+    public TimeSpan FirstFrameAfter { get; private set; } // from Go to the first frame written (tools/Probe)
 
     public void Start()
     {
@@ -65,8 +72,9 @@ public sealed class ScreenRecorder
         _thread.Start();
     }
 
-    public void Stop() => _stop = true;                    // keep the clip
-    public void Cancel() { _cancel = true; _stop = true; } // throw it away
+    public void Go() => _go.Set();                         // record from now
+    public void Stop() => _stop = true;                    // keep the clip (before Go: nothing to keep)
+    public void Cancel() { _cancel = true; _stop = true; _go.Set(); } // throw it away
 
     long Now100ns() => _clock.ElapsedTicks * 10_000_000 / Stopwatch.Frequency;
 
@@ -80,7 +88,9 @@ public sealed class ScreenRecorder
         try
         {
             audio = _audio ? LoopbackAudio.TryOpen() : null;
-            writer = new Mp4Writer(_path, _plan.Output.Width, _plan.Output.Height, Fps, _plan.Bitrate, audio?.Format);
+            // Windows' software H.264 encoder: ready in ~50 ms where the GPU encoders took 1-3 s to start (the old delay after
+            // the ring), and still ~7 ms a frame at 1080p on a laptop, far inside the 33 ms a frame at 30 fps.
+            writer = new Mp4Writer(_path, _plan.Output.Width, _plan.Output.Height, Fps, _plan.Bitrate, audio?.Format, hardware: false);
             var (w, h) = (_plan.Output.Width, _plan.Output.Height);
             var cap = _plan.Capture;
             bool scaled = w != cap.Width || h != cap.Height;
@@ -97,7 +107,18 @@ public sealed class ScreenRecorder
             var layout = DesktopLayout.Current();
             if (DisplayInfo.AnyHdr(layout, cap)) gpu = GpuCapture.TryCreate(layout, cap, _plan.Output, out _);
             UsedGpu = gpu != null;
+            if (gpu != null) try { gpu.Grab(bits, w * 4, 100); } catch { gpu.Dispose(); gpu = null; } // first grab is the slow one
 
+            _prepared.TrySetResult();
+            _go.Wait();
+            if (_cancel)
+            {
+                writer.Dispose();
+                writer = null;
+                TryDelete(_path);
+                Finished?.Invoke(null, null);
+                return;
+            }
             _clock.Start();
             if (audio != null)
             {
@@ -122,6 +143,7 @@ public sealed class ScreenRecorder
                 DrawCursor(mem, cap, sx, sy);
                 Native.GdiFlush();
                 writer.WriteVideo(bits, w * 4, t, frameLen);
+                if (frame == 0) FirstFrameAfter = _clock.Elapsed;
                 thumb ??= new Bitmap(w, h, w * 4, PixelFormat.Format32bppRgb, bits).Clone(new Rectangle(0, 0, w, h), PixelFormat.Format32bppArgb);
                 frame++;
                 // next frame on the 30 fps grid; if we fell behind, skip ahead rather than catching up
@@ -149,6 +171,7 @@ public sealed class ScreenRecorder
         }
         catch (Exception e)
         {
+            _prepared.TrySetResult();
             try { writer?.Dispose(); } catch { }
             writer = null;
             TryDelete(_path);

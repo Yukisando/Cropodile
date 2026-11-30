@@ -37,6 +37,7 @@ build it yourself (see below).
 | **Ctrl+Print Screen** | All screens, as one image |
 | **Ctrl+Shift+Alt+Print Screen** | The window in front |
 | **Shift+Alt+R** | Record a clip (press again to stop) |
+| **Shift+Alt+T** | Grab text: the text in an area, copied to the clipboard |
 
 Change any of them in Settings: press **Record**, then the keys you want (Print Screen and Win
 combinations work). Esc cancels, Backspace turns that hotkey off.
@@ -63,23 +64,33 @@ combinations work). Esc cancels, Backspace turns that hotkey off.
 **Clips** (Shift+Alt+R):
 
 - pick the area exactly like a region capture (drag, or click a window or a screen);
-- a ring fills for one second, then recording starts. A green frame shows what is recorded, and a
+- a ring fills for one second, then recording starts the moment it ends (the encoder gets ready while
+  the ring fills, so nothing is lost at the start). A green frame shows what is recorded, and a
   small pill under it shows the time, **Stop** and **Cancel**. None of them appear in the video;
 - press the hotkey again or **Stop** to keep the clip, **Esc** or **Cancel** to throw it away. It
-  stops by itself after **15 seconds**;
+  stops by itself after **15 seconds**, or the length you pick with **Longest clip** in Settings
+  (1 second to 1 minute);
 - the clip is handled like a screenshot: saved as an MP4 in your folder (`firefox_65t96uufnH.mp4`),
   copied to the clipboard as a file (paste it straight into Discord or a chat), with the preview and
   the sound;
-- MP4 (H.264, 30 fps, the pointer included), made with Windows' own encoder (your GPU's when it has
-  one). Big areas are scaled down to about 1080p, so a full 15-second clip stays around 10 MB;
+- MP4 (H.264, 30 fps, the pointer included), made with Windows' own encoder. Big areas are scaled
+  down to about 1080p, so a full 15-second clip stays around 10 MB (a minute, around 40 MB);
 - **Record system audio** (Settings > Clips, off by default) adds what your PC plays: game, video,
   call. Never the microphone.
+
+**Grab text** (Shift+Alt+T):
+
+- pick the area like a region capture; the text in it is copied to the clipboard as plain text;
+- the text is read by Windows' own text recognition, on your PC (nothing is uploaded), in the
+  languages installed in Windows (Settings > Time & language > Language & region);
+- the preview shows what was read. **Click** it to open the text in your default text editor,
+  **right-click** to take the text back off the clipboard. Middle-click does nothing.
 
 Window captures cut out just the window (no shadow), with transparent rounded corners on
 Windows 11. In a capture across monitors of different heights, the corners that belong to no
 screen are transparent.
 
-The tray menu has the three captures, **Open screenshots folder**, **Settings**, **Start with
+The tray menu has the captures, the clip and Grab text, **Open screenshots folder**, **Settings**, **Start with
 Windows** and **Exit**. The Settings window follows the Windows light or dark theme and your accent
 colour, and uses Cooldown Sans, ColdSnap's own typeface.
 
@@ -104,7 +115,7 @@ The only thing Cropodile sends anywhere is that request for the latest release (
   "RegionHotkey": "Shift+Alt+S", "FullscreenHotkey": "Ctrl+PrintScreen", "WindowHotkey": "Ctrl+Shift+Alt+PrintScreen",
   "CopyToClipboard": true, "SaveToFile": true, "Folder": "C:\\Users\\you\\Pictures\\Screenshots", "AppNamePrefix": true,
   "ShowToast": true, "PlaySound": true, "Magnifier": true, "Crosshair": true, "DetectWindows": true,
-  "RecordHotkey": "Shift+Alt+R", "RecordAudio": false
+  "RecordHotkey": "Shift+Alt+R", "RecordAudio": false, "ClipSeconds": 15, "TextHotkey": "Shift+Alt+T"
 }
 ```
 

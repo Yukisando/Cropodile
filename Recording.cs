@@ -28,7 +28,9 @@ sealed class RecordingSession : IDisposable
     }
 
     // Shows the frame and the ring; completes after the ring has filled (true), or false if cancelled meanwhile.
-    public async Task<bool> Countdown(CancellationToken cancel)
+    // `ready` (the recorder getting set up meanwhile) holds the full ring until it completes, so recording starts the
+    // moment the ring goes away.
+    public async Task<bool> Countdown(CancellationToken cancel, Task? ready = null)
     {
         ShowFrame();
         var m = _layout.NearestMonitor(new Point(_area.X + _area.Width / 2, _area.Y + _area.Height / 2));
@@ -42,7 +44,7 @@ sealed class RecordingSession : IDisposable
             await Task.Delay(15);
         }
         ring.Draw(1);
-        await Task.Delay(60);
+        while (ready is { IsCompleted: false } && !cancel.IsCancellationRequested) await Task.Delay(10);
         return !cancel.IsCancellationRequested;
     }
 
