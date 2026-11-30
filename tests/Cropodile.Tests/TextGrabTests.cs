@@ -14,11 +14,20 @@ public class TextGrabTests
         Assert.EndsWith("…”", e);
     }
 
+    [Theory]
+    [InlineData("L'homme d'aujourd•hui dit qu•il", "L'homme d'aujourd'hui dit qu'il")]
+    [InlineData("L' homme dit qu'il n 'y a rien", "L'homme dit qu'il n'y a rien")]
+    [InlineData("it 's here, they' re done, don 't", "it's here, they're done, don't")]
+    [InlineData("coldsnap.fr · menu, e.g. this · 'quoted' text", "coldsnap.fr · menu, e.g. this · 'quoted' text")]
+    [InlineData("he said 'hello' to l 'été", "he said 'hello' to l'été")]
+    public void Apostrophes_read_as_dots_or_spaced_are_fixed(string ocr, string expected) =>
+        Assert.Equal(expected, TextGrab.Tidy(ocr));
+
     [Fact]
     public void Small_crops_are_enlarged_within_the_engine_limit()
     {
         using var small = new Bitmap(200, 40);
-        using (var p = TextGrab.Prepare(small, 4096)) Assert.Equal(new Size(600, 120), p.Size); // 3x at most
+        using (var p = TextGrab.Prepare(small, 4096)) Assert.Equal(new Size(800, 160), p.Size); // 4x at most
         using var big = new Bitmap(4000, 1000);
         using (var p = TextGrab.Prepare(big, 2600)) Assert.Equal(2600, p.Width); // never past the limit
     }

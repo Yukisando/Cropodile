@@ -86,6 +86,8 @@ combinations work). Esc cancels, Backspace turns that hotkey off.
 - pick the area like a region capture; the text in it is copied to the clipboard as plain text;
 - the text is read by Windows' own text recognition, on your PC (nothing is uploaded), in the
   languages installed in Windows (Settings > Time & language > Language & region);
+- small text is enlarged before reading, and apostrophes that OCR reads as a dot or with a space
+  (`d'aujourd•hui`, `L' homme`, `it 's`) are put back;
 - the preview shows what was read. **Click** it to open the text in your default text editor,
   **right-click** to take the text back off the clipboard. Middle-click does nothing.
 
@@ -105,7 +107,7 @@ release a few seconds after it starts, once a day and each time Settings opens. 
 a notification and an **Update available** badge next to Advanced settings. **Update to x.y.z**
 downloads `Cropodile.exe` from the latest release, checks its SHA-256 against the digest GitHub
 publishes, replaces the exe in place and restarts. The previous exe is kept as `Cropodile.exe.old`
-until the next start. The first start after an update shows a **Cropodile updated!** card (click it for the release notes); the very first start shows **Cropodile installed!**.
+until the next start. A new version also shows an **Update available!** card: click it to update right away, right-click it to open Settings. The first start after an update shows a **Cropodile updated!** card (click: release notes, right-click: Settings); the very first start shows **Cropodile installed!** (click: Settings).
 
 The only thing Cropodile sends anywhere is that request for the latest release (with a
 `Cropodile/x.y.z` user agent). Screenshots never leave your PC.

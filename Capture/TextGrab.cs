@@ -17,15 +17,31 @@ public static class TextGrab
         using var prepared = Prepare(image, (int)OcrEngine.MaxImageDimension);
         using var bitmap = ToSoftwareBitmap(prepared);
         var result = await engine.RecognizeAsync(bitmap);
-        var lines = result.Lines.Select(l => l.Text.Trim()).Where(l => l.Length > 0);
+        var lines = result.Lines.Select(l => Tidy(l.Text.Trim())).Where(l => l.Length > 0);
         return string.Join(Environment.NewLine, lines);
     }
 
-    // OCR reads small screen text much better enlarged: scale so the shorter side is at least ~600 px (at most 3x),
+    static readonly System.Text.RegularExpressions.Regex BulletInWord = new(@"(?<=\p{L})[•·∙‧](?=\p{L})");
+    static readonly System.Text.RegularExpressions.Regex FrenchElision =
+        new(@"\b([LlDdJjNnSsCcMmTt]|[Qq]u|[Jj]usqu|[Ll]orsqu|[Pp]uisqu)(?:\s+'\s*|'\s+)(?=\p{L})");
+    static readonly System.Text.RegularExpressions.Regex EnglishContraction =
+        new(@"(?<=\p{L})(?:\s+'\s*|'\s+)(s|t|re|ve|ll|d|m)\b");
+
+    // Windows OCR often reads a small apostrophe as a middle dot (d'aujourd•hui) or puts a space beside it
+    // (L' homme, n 'y, it 's). Only fixes inside words and known elisions/contractions, so dots in URLs and quotes stay.
+    internal static string Tidy(string line)
+    {
+        line = BulletInWord.Replace(line, "'");
+        line = FrenchElision.Replace(line, "$1'");
+        line = EnglishContraction.Replace(line, "'$1");
+        return line;
+    }
+
+    // OCR reads small screen text much better enlarged: scale so the shorter side is at least ~800 px (at most 4x),
     // never past the engine's size limit. Flattened on white, since the crop of a window can have transparent corners.
     internal static Bitmap Prepare(Bitmap image, int maxDimension)
     {
-        double scale = Math.Clamp(600.0 / Math.Max(1, Math.Min(image.Width, image.Height)), 1, 3);
+        double scale = Math.Clamp(800.0 / Math.Max(1, Math.Min(image.Width, image.Height)), 1, 4);
         scale = Math.Min(scale, maxDimension / (double)Math.Max(image.Width, image.Height));
         int w = Math.Max(1, (int)(image.Width * scale)), h = Math.Max(1, (int)(image.Height * scale));
         var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);

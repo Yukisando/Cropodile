@@ -9,7 +9,8 @@ namespace Cropodile;
 // Fully owner-drawn at the scale of the monitor it sits on (it is placed on the monitor of the capture).
 sealed class Toast : Form
 {
-    const int ShowMs = 5000, FadeMs = 180;
+    const int FadeMs = 180;
+    readonly int ShowMs = 5000;
     static Toast? _current;
     internal static Toast? Current => _current; // for tools/Probe
 
@@ -17,7 +18,7 @@ sealed class Toast : Form
     readonly string _title, _detail;
     readonly string? _path;
     readonly bool _textMode;
-    readonly Action? _messageClick; // a plain message (installed / updated): a click runs this
+    readonly Action? _messageClick, _messageRightClick; // a plain message (installed / updated / update available)
     readonly bool _message;
     readonly string? _text; // text grab: the text that went to the clipboard
     readonly Monitor _monitor;
@@ -36,22 +37,24 @@ sealed class Toast : Form
         Open(image, null, true, text, title, detail, captureBounds);
 
     // A message with a picture (the app icon): a left click runs `click`, any other click just closes it.
-    public static void ShowMessage(Bitmap image, string title, string detail, Rectangle onScreen, Action? click) =>
-        Open(image, null, false, null, title, detail, onScreen, click, message: true);
+    public static void ShowMessage(Bitmap image, string title, string detail, Rectangle onScreen, Action? click, Action? rightClick = null, int showMs = 5000) =>
+        Open(image, null, false, null, title, detail, onScreen, click, message: true, rightClick, showMs);
 
     static void Open(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Rectangle captureBounds,
-        Action? click = null, bool message = false)
+        Action? click = null, bool message = false, Action? rightClick = null, int showMs = 5000)
     {
         _current?.Close();
         var layout = DesktopLayout.Current();
         var m = layout.NearestMonitor(new Point(captureBounds.X + captureBounds.Width / 2, captureBounds.Y + captureBounds.Height / 2));
-        _current = new Toast(image, path, textMode, text, title, detail, m, click, message);
+        _current = new Toast(image, path, textMode, text, title, detail, m, click, message, rightClick, showMs);
         _current.FormClosed += (s, _) => { if (_current == s) _current = null; };
         _current.Show();
     }
 
-    Toast(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Monitor m, Action? click, bool message)
+    Toast(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Monitor m, Action? click, bool message, Action? rightClick, int showMs)
     {
+        _messageRightClick = rightClick;
+        ShowMs = showMs;
         _path = path;
         _messageClick = click;
         _message = message;
@@ -171,7 +174,8 @@ sealed class Toast : Form
         if (_closeRect.Contains(e.Location)) { Close(); return; }
         if (_message)
         {
-            if (e.Button == MouseButtons.Left) try { _messageClick?.Invoke(); } catch { }
+            var action = e.Button == MouseButtons.Left ? _messageClick : e.Button == MouseButtons.Right ? _messageRightClick : null;
+            try { action?.Invoke(); } catch { }
             Close();
             return;
         }

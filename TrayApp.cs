@@ -175,9 +175,23 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         using var icon = Glyph.Render((int)(88 * scale));
         if (updated)
             Toast.ShowMessage(icon, "Cropodile updated!", $"Version {v.ToString(3)}  ·  Click to see what's new", where,
-                () => Output.Open($"https://github.com/Yukisando/Cropodile/releases/tag/v{v.ToString(3)}"));
+                () => Output.Open($"https://github.com/Yukisando/Cropodile/releases/tag/v{v.ToString(3)}"), rightClick: ShowSettings);
         else
             Toast.ShowMessage(icon, "Cropodile installed!", $"Press {HotkeyOf(CaptureMode.Region).Display} to snap  ·  Click for Settings", where, ShowSettings);
+    }
+
+    // A new release: click the card to update now (Cropodile downloads it and restarts), right-click to open Settings.
+    void ShowUpdateAvailable(Updater.Release r)
+    {
+        var where = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1, 1);
+        float scale = DesktopLayout.Current().Monitors.FirstOrDefault(m => m.Primary)?.Scale ?? 1;
+        using var icon = Glyph.Render((int)(88 * scale));
+        Toast.ShowMessage(icon, "Update available!", $"Cropodile {r.Version.ToString(3)}  ·  Click to update now", where, () =>
+        {
+            using var again = Glyph.Render((int)(88 * scale));
+            Toast.ShowMessage(again, "Updating Cropodile...", "It restarts by itself in a moment", where, null, ShowSettings);
+            _ = InstallUpdate();
+        }, rightClick: ShowSettings, showMs: 12000);
     }
 
     // Menu clicks run after the menu has closed, so it is not in the picture.
@@ -563,7 +577,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             if (_update != null && quiet && _announced != _update.Version)
             {
                 _announced = _update.Version;
-                Balloon($"Cropodile {_update.Version} is available", "Click here or open Settings to update.");
+                ShowUpdateAvailable(_update);
             }
         }
         catch (Exception e)
@@ -594,6 +608,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         _installing = false;
         _updateError = err;
         UpdateUi();
+        ShowError(err); // also when Settings is closed (the update can start from the "Update available" card)
     }
 
     // ---- ui ----
