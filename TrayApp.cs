@@ -23,6 +23,9 @@ sealed class Config
     public bool Magnifier { get; set; } = true;
     public bool Crosshair { get; set; } = true;
     public bool DetectWindows { get; set; } = true;
+    public string LastVersion { get; set; } = ""; // the version that last ran, to say "installed" / "updated" once
+
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsNew { get; private set; } // no config file yet: first run
 
     public static readonly string FilePath = Environment.GetEnvironmentVariable("CROPODILE_CONFIG") is { Length: > 0 } f ? f
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Cropodile", "config.json");
@@ -35,7 +38,7 @@ sealed class Config
             if (File.Exists(FilePath)) return Parse(File.ReadAllText(FilePath));
         }
         catch { }
-        var c = new Config();
+        var c = new Config { IsNew = true };
         c.Save();
         return c;
     }
@@ -71,6 +74,7 @@ sealed class Config
                     case "magnifier" when b != null: c.Magnifier = b.Value; break;
                     case "crosshair" when b != null: c.Crosshair = b.Value; break;
                     case "detectwindows" when b != null: c.DetectWindows = b.Value; break;
+                    case "lastversion" when s != null: c.LastVersion = s; break;
                 }
             }
         }
@@ -143,10 +147,42 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             Balloon("Cropodile", "Windows did not give Cropodile per-monitor DPI awareness, so captures on scaled screens may be off.", ToolTipIcon.Warning);
         else if (Modes.Any(m => _hotkeyState[m] == HotkeyState.InUse))
             Balloon("Some hotkeys are taken", "Another app (ShareX?) already uses " + string.Join(", ", Modes.Where(m => _hotkeyState[m] == HotkeyState.InUse).Select(m => HotkeyOf(m).Display)) + ". Close it, or pick other keys in Settings.", ToolTipIcon.Warning);
-        else if (showSettings) { }
-        else Balloon("Cropodile is running", $"Press {HotkeyOf(CaptureMode.Region).Display} to snap a region. Double-click the tray icon for settings.");
+        var welcome = Welcome();
+        if (welcome == null && !showSettings && Modes.All(m => _hotkeyState[m] != HotkeyState.InUse) && Native.IsPerMonitorV2())
+            Balloon("Cropodile is running", $"Press {HotkeyOf(CaptureMode.Region).Display} to snap a region. Double-click the tray icon for settings.");
+        if (welcome != null) _ = ShowWelcome(welcome.Value);
         _ = UpdateLoop();
         if (showSettings) ShowSettings();
+    }
+
+    // First run of this version: "installed" on a fresh PC, "updated" after an update (or a newer exe dropped in).
+    // Remembered in the config, so it shows once.
+    bool? Welcome()
+    {
+        var current = Updater.Current;
+        bool? updated = _cfg.IsNew ? false
+            : !Version.TryParse(_cfg.LastVersion, out var last) || last < current ? true
+            : null;
+        if (_cfg.LastVersion != current.ToString())
+        {
+            _cfg.LastVersion = current.ToString();
+            _cfg.Save();
+        }
+        return updated;
+    }
+
+    async Task ShowWelcome(bool updated)
+    {
+        await Task.Delay(600); // let the tray icon settle first
+        var v = Updater.Current;
+        var where = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1, 1);
+        float scale = DesktopLayout.Current().Monitors.FirstOrDefault(m => m.Primary)?.Scale ?? 1;
+        using var icon = Glyph.Render((int)(88 * scale));
+        if (updated)
+            Toast.ShowMessage(icon, "Cropodile updated!", $"Version {v.ToString(3)}  ·  Click to see what's new", where,
+                () => Output.Open($"https://github.com/Yukisando/Cropodile/releases/tag/v{v.ToString(3)}"));
+        else
+            Toast.ShowMessage(icon, "Cropodile installed!", $"Press {HotkeyOf(CaptureMode.Region).Display} to snap  ·  Click for Settings", where, ShowSettings);
     }
 
     // Menu clicks run after the menu has closed, so it is not in the picture.

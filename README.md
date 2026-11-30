@@ -92,7 +92,7 @@ screen are transparent.
 
 The tray menu has the captures, the clip and Grab text, **Open screenshots folder**, **Settings**, **Start with
 Windows** and **Exit**. The Settings window follows the Windows light or dark theme and your accent
-colour, and uses Cooldown Sans, ColdSnap's own typeface.
+colour, and uses Cooldown Sans, ColdSnap's own typeface. The small (i) next to a hotkey or an option explains it (hover or click it).
 
 ### Updates
 
@@ -101,7 +101,7 @@ release a few seconds after it starts, once a day and each time Settings opens. 
 a notification and an **Update available** badge next to Advanced settings. **Update to x.y.z**
 downloads `Cropodile.exe` from the latest release, checks its SHA-256 against the digest GitHub
 publishes, replaces the exe in place and restarts. The previous exe is kept as `Cropodile.exe.old`
-until the next start.
+until the next start. The first start after an update shows a **Cropodile updated!** card (click it for the release notes); the very first start shows **Cropodile installed!**.
 
 The only thing Cropodile sends anywhere is that request for the latest release (with a
 `Cropodile/x.y.z` user agent). Screenshots never leave your PC.

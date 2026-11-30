@@ -17,6 +17,8 @@ sealed class Toast : Form
     readonly string _title, _detail;
     readonly string? _path;
     readonly bool _textMode;
+    readonly Action? _messageClick; // a plain message (installed / updated): a click runs this
+    readonly bool _message;
     readonly string? _text; // text grab: the text that went to the clipboard
     readonly Monitor _monitor;
     readonly float _s;
@@ -33,19 +35,26 @@ sealed class Toast : Form
     public static void ShowText(Bitmap image, string? text, string title, string detail, Rectangle captureBounds) =>
         Open(image, null, true, text, title, detail, captureBounds);
 
-    static void Open(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Rectangle captureBounds)
+    // A message with a picture (the app icon): a left click runs `click`, any other click just closes it.
+    public static void ShowMessage(Bitmap image, string title, string detail, Rectangle onScreen, Action? click) =>
+        Open(image, null, false, null, title, detail, onScreen, click, message: true);
+
+    static void Open(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Rectangle captureBounds,
+        Action? click = null, bool message = false)
     {
         _current?.Close();
         var layout = DesktopLayout.Current();
         var m = layout.NearestMonitor(new Point(captureBounds.X + captureBounds.Width / 2, captureBounds.Y + captureBounds.Height / 2));
-        _current = new Toast(image, path, textMode, text, title, detail, m);
+        _current = new Toast(image, path, textMode, text, title, detail, m, click, message);
         _current.FormClosed += (s, _) => { if (_current == s) _current = null; };
         _current.Show();
     }
 
-    Toast(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Monitor m)
+    Toast(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Monitor m, Action? click, bool message)
     {
         _path = path;
+        _messageClick = click;
+        _message = message;
         _textMode = textMode;
         _text = text;
         _title = title;
@@ -160,6 +169,12 @@ sealed class Toast : Form
     protected override void OnMouseUp(MouseEventArgs e)
     {
         if (_closeRect.Contains(e.Location)) { Close(); return; }
+        if (_message)
+        {
+            if (e.Button == MouseButtons.Left) try { _messageClick?.Invoke(); } catch { }
+            Close();
+            return;
+        }
         if (_textMode)
         {
             if (e.Button == MouseButtons.Middle) return;
@@ -199,8 +214,9 @@ sealed class Toast : Form
         var state = g.Save();
         using (var clip = Ui.Rounded(_thumbRect, Px(6))) g.SetClip(clip);
         using (var bg = new SolidBrush(p.Dark ? Color.FromArgb(0x1A, 0x1A, 0x1A) : Color.FromArgb(0xEE, 0xEE, 0xEE))) g.FillRectangle(bg, _thumbRect);
-        using (var check = new HatchBrush(HatchStyle.LargeCheckerBoard, p.Dark ? Color.FromArgb(0x30, 0x30, 0x30) : Color.FromArgb(0xDD, 0xDD, 0xDD), Color.Transparent))
-            g.FillRectangle(check, t);
+        if (!_message) // a capture: transparent parts read as such
+            using (var check = new HatchBrush(HatchStyle.LargeCheckerBoard, p.Dark ? Color.FromArgb(0x30, 0x30, 0x30) : Color.FromArgb(0xDD, 0xDD, 0xDD), Color.Transparent))
+                g.FillRectangle(check, t);
         g.DrawImage(_thumb, t);
         g.Restore(state);
 

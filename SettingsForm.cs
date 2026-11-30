@@ -31,13 +31,14 @@ interface ISettingsHost
 
 sealed class SettingsForm : Form
 {
-    const int CardWidth = 400, Inner = CardWidth - 32;
+    const int CardWidth = 412, Inner = CardWidth - 32;
     static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window, CaptureMode.Record, CaptureMode.Text];
 
     readonly ISettingsHost _app;
     readonly Dictionary<CaptureMode, Pill> _keys = [];
     readonly Dictionary<CaptureMode, ModernButton> _records = [];
-    readonly Label _hotkeyHint, _updateHint, _prefixExample, _clipHelp, _clipValue;
+    readonly Label _hotkeyHint, _updateHint, _clipValue;
+    readonly InfoIcon _clipInfo;
     readonly ModernSlider _clipLength = new() { Minimum = Config.MinClipSeconds, Maximum = Config.MaxClipSeconds, AccessibleName = "Longest clip, in seconds" };
     readonly ModernButton _updateButton;
     readonly InputBox _folder = new();
@@ -88,23 +89,32 @@ sealed class SettingsForm : Form
         var left = Column();
         left.Margin = new Padding(0, 0, 16, 0);
 
-        // One grid for the three hotkeys, so the key caps and Record buttons line up: label | key cap (right) | button.
+        // One grid for the hotkeys, so the key caps and Record buttons line up: label (i) | key cap (right) | button.
         var hotkeys = new Card();
         var grid = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Margin = Padding.Empty, Anchor = AnchorStyles.Left | AnchorStyles.Right };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         int row = 0;
-        foreach (var (mode, text) in new[] { (CaptureMode.Region, "Region"), (CaptureMode.Fullscreen, "All screens"), (CaptureMode.Window, "Active window"), (CaptureMode.Record, "Record a clip"), (CaptureMode.Text, "Grab text") })
+        foreach (var (mode, text, info) in new[]
         {
-            int top = row == 0 ? 0 : 8;
-            var label = Lbl(text, Theme.Body, false, 0, new Padding(0, top, 8, 0));
-            label.Anchor = AnchorStyles.Left;
-            var pill = new Pill { KeyCap = true, Font = Theme.Font(9.5f, true), Padding = new Padding(8, 0, 8, 0), MinimumSize = new Size(64, 30), Anchor = AnchorStyles.Right, Margin = new Padding(0, top + 1, 0, 1) };
+            (CaptureMode.Region, "Region", "Drag a rectangle anywhere, across screens too, or click a window to take just that window. " +
+                "Arrow keys move the pointer by one pixel (Shift: ten), Enter takes what is highlighted, Esc or a right-click cancels."),
+            (CaptureMode.Fullscreen, "All screens", "Every screen as one image, sharp even when your monitors use different scaling."),
+            (CaptureMode.Window, "Window", "The window in front (the active one), without its shadow. Windows 11's rounded corners stay transparent."),
+            (CaptureMode.Record, "Record a clip", "Pick an area, a ring fills for a second, then it records as an MP4. " +
+                "Press the hotkey again or Stop to keep it, Esc or Cancel to throw it away."),
+            (CaptureMode.Text, "Grab text", "Pick an area and the text in it goes to the clipboard, read by Windows itself, on this PC. " +
+                "Click the preview to open the text in your editor, right-click it to take the text off the clipboard."),
+        })
+        {
+            int top = row == 0 ? 0 : 6;
+            var label = Labeled(text, info, Theme.Body, new Padding(0, top, 8, 0));
+            var pill = new Pill { KeyCap = true, Font = Theme.Font(9.5f, true), Padding = new Padding(7, 0, 7, 0), MinimumSize = new Size(64, 30), Anchor = AnchorStyles.Right, Margin = new Padding(0, top + 1, 0, 1) };
             var m = mode;
             var rec = MakeButton("Record", false, (_, _) => ToggleRecord(m));
             rec.MinimumSize = new Size(64, 32);
-            rec.Padding = new Padding(10, 0, 10, 0);
+            rec.Padding = new Padding(8, 0, 8, 0);
             rec.Margin = new Padding(8, top, 0, 0);
             grid.Controls.Add(label, 0, row);
             grid.Controls.Add(pill, 1, row);
@@ -114,46 +124,36 @@ sealed class SettingsForm : Form
             row++;
         }
         Span(hotkeys, grid, 0);
-        _hotkeyHint = Lbl("", Theme.Caption, true, Inner, new Padding(0, 12, 0, 0));
+        _hotkeyHint = Lbl("", Theme.Caption, true, Inner, new Padding(0, 10, 0, 0));
         Span(hotkeys, _hotkeyHint, 1);
-        Section(left, "Hotkeys", hotkeys, first: true);
+        Section(left, "Hotkeys", hotkeys, first: true,
+            info: "Press Record, then the keys you want (Print Screen and Win combinations work). Esc cancels, Backspace turns that hotkey off.");
 
         var clips = new Card();
         _audio.CheckedChanged += (_, _) => _app.SetOptions(c => c.RecordAudio = _audio.Checked);
-        Span(clips, ToggleRow("Record system audio", _audio, 0), 0);
-        var lengthRow = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = new Padding(0, 12, 0, 0), Anchor = AnchorStyles.Left | AnchorStyles.Right };
+        Span(clips, ToggleRow("Record system audio", _audio, 0, "What your PC plays: game, video, call. Never the microphone."), 0);
+        // label | slider | value, on one line
+        var lengthRow = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Margin = new Padding(0, 8, 0, 0), Anchor = AnchorStyles.Left | AnchorStyles.Right };
+        lengthRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         lengthRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         lengthRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var lengthLabel = Lbl("Longest clip", Theme.Body, false, 0, Padding.Empty);
+        var lengthLabel = Lbl("Longest clip", Theme.Body, false, 0, new Padding(0, 0, 12, 0));
         lengthLabel.Anchor = AnchorStyles.Left;
-        _clipValue = Lbl("", Theme.Body, false, 0, Padding.Empty);
-        _clipValue.Anchor = AnchorStyles.Right;
-        lengthRow.Controls.Add(lengthLabel, 0, 0);
-        lengthRow.Controls.Add(_clipValue, 1, 0);
-        Span(clips, lengthRow, 1);
+        _clipValue = new Label { Font = Theme.Body, AutoSize = false, Size = new Size(48, 24), TextAlign = ContentAlignment.MiddleRight, Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0), UseMnemonic = false };
         _clipLength.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        _clipLength.Margin = new Padding(0, 4, 0, 0);
+        _clipLength.MinimumSize = new Size(100, 32);
+        _clipLength.Margin = Padding.Empty;
         _clipLength.ValueChanged += (_, _) =>
         {
             ShowClipLength(_clipLength.Value);
             if (_clipLength.Value != _app.ClipSeconds) _app.SetOptions(c => c.ClipSeconds = _clipLength.Value);
         };
-        Span(clips, _clipLength, 2);
-        _clipHelp = Lbl("", Theme.Caption, true, Inner, new Padding(0, 8, 0, 0));
-        Span(clips, _clipHelp, 3);
-        Section(left, "Clips", clips);
-
-        var grab = new Card();
-        Span(grab, Lbl("Pick an area and the text in it goes to the clipboard, read by Windows itself, on this PC. " +
-            "Click the preview to open the text in your editor, right-click it to take the text off the clipboard.",
-            Theme.Caption, true, Inner, Padding.Empty), 0);
-        Section(left, "Grab text", grab);
-
-        var how = new Card();
-        Span(how, Lbl("Drag a rectangle anywhere, across screens too, or click a window to take just that window. " +
-            "Arrow keys move the pointer by one pixel (Shift: ten). Enter takes what is highlighted. Esc or a right-click cancels.",
-            Theme.Caption, true, Inner, Padding.Empty), 0);
-        Section(left, "Capturing a region", how);
+        lengthRow.Controls.Add(lengthLabel, 0, 0);
+        lengthRow.Controls.Add(_clipLength, 1, 0);
+        lengthRow.Controls.Add(_clipValue, 2, 0);
+        Span(clips, lengthRow, 1);
+        _clipInfo = new InfoIcon();
+        Section(left, "Clips", clips, infoIcon: _clipInfo);
 
         // ---- right column: what happens next ----
         var right = Column();
@@ -162,31 +162,40 @@ sealed class SettingsForm : Form
         _copy.CheckedChanged += (_, _) => _app.SetOptions(c => c.CopyToClipboard = _copy.Checked);
         Span(after, ToggleRow("Copy to the clipboard", _copy, 0), 0);
         _save.CheckedChanged += (_, _) => _app.SetOptions(c => c.SaveToFile = _save.Checked);
-        Span(after, ToggleRow("Save to the folder", _save, 12), 1);
+        Span(after, ToggleRow("Save to the folder", _save, 10), 1);
+        // folder | Browse | Open, on one line
+        var folderRow = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Margin = new Padding(0, 8, 0, 0), Anchor = AnchorStyles.Left | AnchorStyles.Right };
+        folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _folder.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        _folder.Margin = new Padding(0, 8, 0, 0);
+        _folder.Margin = Padding.Empty;
         _folder.Box.ReadOnly = true;
         _folder.Box.AccessibleName = "Screenshots folder";
         var browse = MakeButton("&Browse...", false, (_, _) => Browse());
-        browse.Margin = new Padding(8, 8, 0, 0);
-        after.Controls.Add(_folder, 0, 2);
-        after.Controls.Add(browse, 1, 2);
-        var open = new LinkLabel { Text = "Open folder", AutoSize = true, Font = Theme.Caption, Margin = new Padding(0, 6, 0, 0), LinkBehavior = LinkBehavior.HoverUnderline, TabStop = true };
-        open.LinkClicked += (_, _) => _app.OpenFolder();
-        Span(after, open, 3);
+        browse.Margin = new Padding(8, 0, 0, 0);
+        var open = MakeButton("&Open", false, (_, _) => _app.OpenFolder());
+        open.Margin = new Padding(6, 0, 0, 0);
+        open.AccessibleName = "Open the screenshots folder";
+        folderRow.Controls.Add(_folder, 0, 0);
+        folderRow.Controls.Add(browse, 1, 0);
+        folderRow.Controls.Add(open, 2, 0);
+        Span(after, folderRow, 2);
         _prefix.CheckedChanged += (_, _) => _app.SetOptions(c => c.AppNamePrefix = _prefix.Checked);
-        Span(after, ToggleRow("Start file names with the app's name", _prefix, 12), 4);
-        _prefixExample = Lbl("", Theme.Caption, true, Inner, new Padding(0, 2, 0, 0));
-        Span(after, _prefixExample, 5);
+        Span(after, ToggleRow("Name files after the app", _prefix, 10,
+            "Like ShareX: firefox_65t96uufnH.png instead of 65t96uufnH.png."), 3);
         Section(right, "After a capture", after, first: true);
 
         var general = new Card();
         _toast.CheckedChanged += (_, _) => _app.SetOptions(c => c.ShowToast = _toast.Checked);
-        Span(general, ToggleRow("Show a preview (click it to open the image)", _toast, 0), 0);
+        Span(general, ToggleRow("Show a preview", _toast, 0,
+            "A small card in the corner after each capture. Click: open it. Middle-click: show it in its folder. " +
+            "Right-click: delete the file (what you copied stays on the clipboard). " +
+            "For Grab text, a click opens the text and a right-click takes it off the clipboard."), 0);
         _sound.CheckedChanged += (_, _) => _app.SetOptions(c => c.PlaySound = _sound.Checked);
-        Span(general, ToggleRow("Snap sound", _sound, 12), 1);
+        Span(general, ToggleRow("Snap sound", _sound, 10), 1);
         _startup.CheckedChanged += (_, _) => _app.SetStartWithWindows(_startup.Checked);
-        Span(general, ToggleRow("Start with Windows", _startup, 12), 2);
+        Span(general, ToggleRow("Start with Windows", _startup, 10), 2);
         Section(right, "General", general);
 
         // ---- advanced: hidden until asked for ----
@@ -196,12 +205,12 @@ sealed class SettingsForm : Form
 
         var picker = new Card();
         _magnifier.CheckedChanged += (_, _) => _app.SetOptions(c => c.Magnifier = _magnifier.Checked);
-        Span(picker, ToggleRow("Magnifier", _magnifier, 0), 0);
+        Span(picker, ToggleRow("Magnifier", _magnifier, 0, "Shows the pixels under the pointer, their colour and position."), 0);
         _crosshair.CheckedChanged += (_, _) => _app.SetOptions(c => c.Crosshair = _crosshair.Checked);
-        Span(picker, ToggleRow("Crosshair lines across the screens", _crosshair, 12), 1);
+        Span(picker, ToggleRow("Crosshair lines across the screens", _crosshair, 10), 1);
         _windows.CheckedChanged += (_, _) => _app.SetOptions(c => c.DetectWindows = _windows.Checked);
-        Span(picker, ToggleRow("Click a window to capture it", _windows, 12), 2);
-        Span(picker, Lbl("When window clicking is off, a click captures the whole screen under the pointer.", Theme.Caption, true, Inner, new Padding(0, 8, 0, 0)), 3);
+        Span(picker, ToggleRow("Click a window to capture it", _windows, 10,
+            "When this is off, a click captures the whole screen under the pointer."), 2);
         Section(advLeft, "Region picker", picker, first: true);
 
         var updates = new Card();
@@ -263,22 +272,41 @@ sealed class SettingsForm : Form
         return t;
     }
 
-    static void Section(TableLayoutPanel column, string title, Card card, bool first = false)
+    static void Section(TableLayoutPanel column, string title, Card card, bool first = false, string? info = null, InfoIcon? infoIcon = null)
     {
-        column.Controls.Add(Lbl(title, Theme.Subtitle, false, 0, new Padding(2, first ? 16 : 20, 0, 8)));
+        if (info != null) infoIcon = new InfoIcon { Info = info };
+        column.Controls.Add(Labeled(title, infoIcon, Theme.Subtitle, new Padding(2, first ? 12 : 16, 0, 6)));
         card.MinimumSize = new Size(CardWidth, 0);
         card.MaximumSize = new Size(CardWidth, 0);
         card.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         column.Controls.Add(card);
     }
 
-    static TableLayoutPanel ToggleRow(string text, ToggleSwitch toggle, int top)
+    // A label, followed by an (i) when there is more to say.
+    static Control Labeled(string text, string? info, Font font, Padding margin) =>
+        Labeled(text, info == null ? null : new InfoIcon { Info = info }, font, margin);
+
+    static Control Labeled(string text, InfoIcon? icon, Font font, Padding margin, int maxWidth = 0)
+    {
+        var label = Lbl(text, font, false, maxWidth, Padding.Empty);
+        label.Anchor = AnchorStyles.Left;
+        if (icon == null) { label.Margin = margin; return label; }
+        var row = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 1, Margin = margin, Anchor = AnchorStyles.Left };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        icon.Anchor = AnchorStyles.Left;
+        icon.AccessibleName = $"More about {text}";
+        row.Controls.Add(label, 0, 0);
+        row.Controls.Add(icon, 1, 0);
+        return row;
+    }
+
+    static TableLayoutPanel ToggleRow(string text, ToggleSwitch toggle, int top, string? info = null)
     {
         var row = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = new Padding(0, top, 0, 0), Anchor = AnchorStyles.Left | AnchorStyles.Right };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var label = Lbl(text, Theme.Body, false, Inner - 100, Padding.Empty);
-        label.Anchor = AnchorStyles.Left;
+        var label = Labeled(text, info == null ? null : new InfoIcon { Info = info }, Theme.Body, Padding.Empty, Inner - 130);
         toggle.Anchor = AnchorStyles.Right;
         toggle.Margin = new Padding(8, 0, 0, 0);
         row.Controls.Add(label, 0, 0);
@@ -426,8 +454,8 @@ sealed class SettingsForm : Form
         _clipValue.Text = seconds < 60 ? $"{seconds} s" : "1 min";
         int mb = Math.Max(1, (int)Math.Ceiling(seconds * 0.65)); // 5 Mbit/s at most, plus audio
         string upTo = seconds == 1 ? "1 second" : seconds < 60 ? $"{seconds} seconds" : "1 minute";
-        _clipHelp.Text = $"Pick an area, a ring fills for a second, then it records: up to {upTo}, as an MP4 (about {mb} MB at most). " +
-            "Press the hotkey again or Stop to keep it, Esc or Cancel to throw it away. Audio is what your PC plays, never the microphone.";
+        _clipInfo.Info = $"Clips are MP4 (H.264, 30 fps) and stop by themselves after {upTo}: about {mb} MB at most. " +
+            "They are copied to the clipboard as a file, so you can paste them straight into a chat.";
     }
 
     void Browse()
@@ -451,14 +479,14 @@ sealed class SettingsForm : Form
         }
         _hotkeyHint.Text = _recording != null ? "Press the combination you want. Esc cancels, Backspace turns this hotkey off."
             : problems.Count > 0 ? $"{string.Join(" and ", problems)} {(problems.Count == 1 ? "is" : "are")} already used by another app (ShareX?). Close it, or record another combination."
-            : "Press Record, then the keys you want (Print Screen and Win combinations work).";
+            : "";
         _hotkeyHint.ForeColor = problems.Count > 0 && _recording == null ? Color.DarkOrange : Theme.Current.TextSecondary;
+        _hotkeyHint.Visible = _recording != null || problems.Count > 0; // the how-to lives in the (i) next to Hotkeys
 
         _copy.SetSilently(_app.CopyToClipboard);
         _save.SetSilently(_app.SaveToFile);
         if (_folder.Box.Text != _app.Folder) _folder.Box.Text = _app.Folder;
         _prefix.SetSilently(_app.AppNamePrefix);
-        _prefixExample.Text = "For example " + (_app.AppNamePrefix ? "firefox_65t96uufnH.png" : "65t96uufnH.png");
         _toast.SetSilently(_app.ShowToast);
         _sound.SetSilently(_app.PlaySound);
         _startup.SetSilently(_app.StartWithWindows);
