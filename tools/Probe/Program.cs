@@ -329,6 +329,70 @@ if (args.Length > 1 && args[1] == "color")
     }
     return;
 }
+if (args.Length > 1 && args[1] == "site")
+{
+    // coldsnap.fr pictures, nothing from the real screen: dotnet run --project tools/Probe -- <outDir> site <backdrop.png>
+    // The backdrop is the coldsnap.fr homepage (headless Edge, 1920 x 1080). Writes settings-dark/light, color-window,
+    // color-picker (the picker over the backdrop) and color-toast (the toast in the backdrop's bottom-right corner).
+    using var bg = new Bitmap(args[2]);
+    var full = new Rectangle(Point.Empty, bg.Size);
+    var stage = new Size(1152, 648);
+    foreach (var dark in new[] { false, true })
+    {
+        Theme.ForceDark = dark;
+        Theme.Reload();
+        using var f = new SettingsForm(new SiteHost());
+        f.StartPosition = FormStartPosition.Manual;
+        f.Location = new Point(-2400, 100);
+        f.Show();
+        Application.DoEvents();
+        using var bmp = new Bitmap(f.Width, f.Height);
+        f.DrawToBitmap(bmp, new Rectangle(Point.Empty, f.Size));
+        bmp.Save(Path.Combine(outDir, dark ? "settings-dark.png" : "settings-light.png"));
+        f.Close();
+    }
+    Theme.ForceDark = true;
+    Theme.Reload();
+    var at = new Point(1380, 50); // inside the orange "Start a project" button
+    Color picked;
+    using (var img = new Bitmap(bg.Width, bg.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+    {
+        using (var g = Graphics.FromImage(img)) g.DrawImageUnscaled(bg, 0, 0);
+        var layout = new DesktopLayout([new Cropodile.Capture.Monitor("stage", full, full, 96, true)]);
+        using var fake = new Snapshot(layout, img, []);
+        picked = RegionPicker.PixelOf(fake, at);
+        using var pic = RegionPicker.RenderPreview(fake, at, null, new PickerOptions(true, true, false, "Click a pixel to copy its color  ·  Esc cancels", PickPixel: true));
+        using var crop = pic.Clone(new Rectangle(bg.Width - stage.Width, 0, stage.Width, stage.Height), pic.PixelFormat);
+        crop.Save(Path.Combine(outDir, "color-picker.png"));
+    }
+    var hex = ColorFormats.Hex(picked);
+    Toast.Show($"{hex} copied!", $"rgb({picked.R}, {picked.G}, {picked.B})  ·  Click for more formats", new ToastOptions { Picture = TrayApp.ColorSwatch(picked) });
+    for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(15); }
+    var t = Toast.Current!;
+    using (var toast = new Bitmap(t.Width, t.Height))
+    using (var scene = new Bitmap(stage.Width, stage.Height))
+    {
+        t.DrawToBitmap(toast, new Rectangle(Point.Empty, t.Size));
+        using var g = Graphics.FromImage(scene);
+        g.DrawImage(bg, new Rectangle(Point.Empty, stage), new Rectangle(bg.Width - stage.Width, bg.Height - stage.Height, stage.Width, stage.Height), GraphicsUnit.Pixel);
+        g.DrawImageUnscaled(toast, stage.Width - 24 - toast.Width, stage.Height - 25 - toast.Height);
+        scene.Save(Path.Combine(outDir, "color-toast.png"));
+    }
+    t.Close();
+    using (var cf = new ColorForm(picked))
+    {
+        cf.StartPosition = FormStartPosition.Manual;
+        cf.Location = new Point(-2400, 100);
+        cf.Show();
+        for (int i = 0; i < 30; i++) { Application.DoEvents(); Thread.Sleep(15); }
+        using var bmp = new Bitmap(cf.Width, cf.Height);
+        cf.DrawToBitmap(bmp, new Rectangle(Point.Empty, cf.Size));
+        bmp.Save(Path.Combine(outDir, "color-window.png"));
+        cf.Close();
+    }
+    File.WriteAllText(Path.Combine(outDir, "picked.txt"), hex);
+    return;
+}
 if (args.Length > 1 && args[1] == "audio")
 {
     var lines = new List<string> { $"main {Thread.CurrentThread.GetApartmentState()}: {(LoopbackAudio.TryOpen() is { } a1 ? "ok " + a1.Format : LoopbackAudio.LastError)}" };
@@ -411,6 +475,33 @@ sealed class FakeHost : ISettingsHost
     public bool DetectWindows => true;
     public bool RecordAudio => false;
     public bool StartWithWindows => false;
+    public void SetOptions(Action<Config> change) { }
+    public void SetStartWithWindows(bool on) { }
+    public void OpenFolder() { }
+    public string AppVersion => "1.0.0";
+    public UpdateInfo Updates => new(null, false, false, 0, true, null);
+    public Task CheckForUpdates(bool quiet = false) => Task.CompletedTask;
+    public Task InstallUpdate() => Task.CompletedTask;
+}
+
+sealed class SiteHost : ISettingsHost
+{
+    public Hotkey HotkeyOf(CaptureMode m) => Hotkey.Parse(m switch { CaptureMode.Region => "Shift+Alt+S", CaptureMode.Record => "Shift+Alt+R", CaptureMode.Text => "Shift+Alt+T", CaptureMode.Color => "Shift+Alt+C", _ => "Ctrl+PrintScreen" })!.Value;
+    public HotkeyState StateOf(CaptureMode m) => HotkeyState.Ready;
+    public void SetHotkey(CaptureMode mode, Hotkey hk) { }
+    public void BeginRecord(Action<Hotkey?> done) { }
+    public void CancelRecord() { }
+    public bool CopyToClipboard => true;
+    public bool SaveToFile => true;
+    public string Folder => @"C:\Screenshots";
+    public bool AppNamePrefix => true;
+    public bool ShowToast => true;
+    public bool PlaySound => true;
+    public bool Magnifier => true;
+    public bool Crosshair => true;
+    public bool DetectWindows => true;
+    public bool RecordAudio => false;
+    public bool StartWithWindows => true;
     public void SetOptions(Action<Config> change) { }
     public void SetStartWithWindows(bool on) { }
     public void OpenFolder() { }
