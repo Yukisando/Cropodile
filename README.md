@@ -35,7 +35,6 @@ build it yourself (see below).
 |---|---|
 | **Shift+Alt+S** | Region: drag a rectangle, or click a window |
 | **Ctrl+Print Screen** | All screens, as one image |
-| **Ctrl+Shift+Alt+Print Screen** | The window in front |
 | **Shift+Alt+R** | Record a clip (press again to stop) |
 | **Shift+Alt+T** | Grab text: the text in an area, copied to the clipboard |
 
@@ -118,7 +117,7 @@ The only thing Cropodile sends anywhere is that request for the latest release (
 
 ```json
 {
-  "RegionHotkey": "Shift+Alt+S", "FullscreenHotkey": "Ctrl+PrintScreen", "WindowHotkey": "Ctrl+Shift+Alt+PrintScreen",
+  "RegionHotkey": "Shift+Alt+S", "FullscreenHotkey": "Ctrl+PrintScreen",
   "CopyToClipboard": true, "SaveToFile": true, "Folder": "C:\\Users\\you\\Pictures\\Screenshots", "AppNamePrefix": true,
   "ShowToast": true, "PlaySound": true, "Magnifier": true, "Crosshair": true, "DetectWindows": true,
   "RecordHotkey": "Shift+Alt+R", "RecordAudio": false, "TextHotkey": "Shift+Alt+T"

@@ -361,7 +361,7 @@ using (var shot = snap.Crop(Rectangle.FromLTRB(-1800, 200, 1201, 901)))
 
 sealed class FakeHost : ISettingsHost
 {
-    public Hotkey HotkeyOf(CaptureMode m) => Hotkey.Parse(m switch { CaptureMode.Region => "Shift+Alt+S", CaptureMode.Fullscreen => "Ctrl+PrintScreen", CaptureMode.Record => "Shift+Alt+R", CaptureMode.Text => "Shift+Alt+T", _ => "Ctrl+Shift+Alt+PrintScreen" })!.Value;
+    public Hotkey HotkeyOf(CaptureMode m) => Hotkey.Parse(m switch { CaptureMode.Region => "Shift+Alt+S", CaptureMode.Record => "Shift+Alt+R", CaptureMode.Text => "Shift+Alt+T", _ => "Ctrl+PrintScreen" })!.Value;
     public HotkeyState StateOf(CaptureMode m) => m == CaptureMode.Fullscreen ? HotkeyState.InUse : HotkeyState.Ready;
     public void SetHotkey(CaptureMode mode, Hotkey hk) { }
     public void BeginRecord(Action<Hotkey?> done) { }

@@ -37,19 +37,6 @@ public static class Captures
         return new CaptureResult(snap.Crop(snap.Layout.Bounds), snap.Layout.Bounds, SelectionKind.Monitor, app);
     }
 
-    // The window in front, as it looks on screen (its visible frame, without the shadow).
-    public static CaptureResult? ActiveWindow()
-    {
-        var hwnd = Native.GetAncestor(Native.GetForegroundWindow(), Native.GA_ROOT);
-        if (WindowInfo.From(hwnd) is not { } w) return null;
-        using var snap = Snapshot.Take(withWindows: false);
-        var r = Rectangle.Intersect(w.Bounds, snap.Layout.Bounds);
-        if (r.Width <= 0 || r.Height <= 0) return null;
-        var img = (r == w.Bounds && Covered(WindowInfo.List(), w) ? WindowImage(w) : null) ?? snap.Crop(r);
-        RoundCorners(img, w, r, snap.Layout);
-        return new CaptureResult(img, r, SelectionKind.Window, w.ProcessName);
-    }
-
     // Another window in front of w overlaps it (the list is front to back).
     internal static bool Covered(IReadOnlyList<WindowInfo> windows, WindowInfo w)
     {

@@ -7,7 +7,6 @@ sealed class Config
 {
     public string RegionHotkey { get; set; } = "Shift+Alt+S";
     public string FullscreenHotkey { get; set; } = "Ctrl+PrintScreen";
-    public string WindowHotkey { get; set; } = "Ctrl+Shift+Alt+PrintScreen";
     public string RecordHotkey { get; set; } = "Shift+Alt+R";
     public string TextHotkey { get; set; } = "Shift+Alt+T";
     public bool RecordAudio { get; set; }
@@ -57,7 +56,6 @@ sealed class Config
                 {
                     case "regionhotkey" when s != null && Hotkey.Parse(s) != null: c.RegionHotkey = s; break;
                     case "fullscreenhotkey" when s != null && Hotkey.Parse(s) != null: c.FullscreenHotkey = s; break;
-                    case "windowhotkey" when s != null && Hotkey.Parse(s) != null: c.WindowHotkey = s; break;
                     case "recordhotkey" when s != null && Hotkey.Parse(s) != null: c.RecordHotkey = s; break;
                     case "texthotkey" when s != null && Hotkey.Parse(s) != null: c.TextHotkey = s; break;
                     case "recordaudio" when b != null: c.RecordAudio = b.Value; break;
@@ -89,7 +87,7 @@ sealed class Config
     }
 }
 
-enum CaptureMode { Region, Fullscreen, Window, Record, Text } // the number + 1 is the hotkey id: add new modes at the end
+enum CaptureMode { Region, Fullscreen, Record, Text } // the number + 1 is the hotkey id: add new modes at the end
 
 enum HotkeyState { Off, Ready, InUse }
 
@@ -97,12 +95,12 @@ sealed record UpdateInfo(Updater.Release? Available, bool Checking, bool Install
 
 sealed class TrayApp : ApplicationContext, ISettingsHost
 {
-    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window, CaptureMode.Record, CaptureMode.Text];
+    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Record, CaptureMode.Text];
     const int EscId = 99;
 
     readonly Config _cfg = Config.Load();
     readonly NotifyIcon _icon;
-    readonly ToolStripMenuItem _autostart, _region, _fullscreen, _window, _recordItem, _textItem;
+    readonly ToolStripMenuItem _autostart, _region, _fullscreen, _recordItem, _textItem;
     readonly HotkeyWindow _hotkeys;
     readonly Dictionary<CaptureMode, HotkeyState> _hotkeyState = [];
     readonly Native.HookProc _recordProc;
@@ -117,12 +115,11 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         var menu = new ContextMenuStrip();
         _region = new ToolStripMenuItem("Capture region", null, (_, _) => Later(CaptureMode.Region));
         _fullscreen = new ToolStripMenuItem("Capture all screens", null, (_, _) => Later(CaptureMode.Fullscreen));
-        _window = new ToolStripMenuItem("Capture active window", null, (_, _) => Later(CaptureMode.Window));
         _recordItem = new ToolStripMenuItem("Record a clip", null, (_, _) => Later(CaptureMode.Record));
         _textItem = new ToolStripMenuItem("Grab text", null, (_, _) => Later(CaptureMode.Text));
         _autostart = new ToolStripMenuItem("Start with Windows", null, (_, _) => SetStartWithWindows(!_autostart!.Checked));
         menu.Items.AddRange([
-            _region, _fullscreen, _window, _recordItem, _textItem, new ToolStripSeparator(),
+            _region, _fullscreen, _recordItem, _textItem, new ToolStripSeparator(),
             new ToolStripMenuItem("Open screenshots folder", null, (_, _) => Output.OpenFolder(_cfg.Folder)),
             new ToolStripMenuItem("Settings...", null, (_, _) => ShowSettings()),
             _autostart, new ToolStripSeparator(),
@@ -250,8 +247,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             CaptureResult? result = mode switch
             {
                 CaptureMode.Region => await Captures.Region(new PickerOptions(_cfg.Magnifier, _cfg.Crosshair, _cfg.DetectWindows)),
-                CaptureMode.Fullscreen => Captures.Fullscreen(),
-                _ => Captures.ActiveWindow(),
+                _ => Captures.Fullscreen(),
             };
             if (result == null) return;
             using (result) Deliver(result);
@@ -442,10 +438,9 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     public Hotkey HotkeyOf(CaptureMode mode) => Hotkey.Parse(mode switch
     {
         CaptureMode.Region => _cfg.RegionHotkey,
-        CaptureMode.Fullscreen => _cfg.FullscreenHotkey,
         CaptureMode.Record => _cfg.RecordHotkey,
         CaptureMode.Text => _cfg.TextHotkey,
-        _ => _cfg.WindowHotkey,
+        _ => _cfg.FullscreenHotkey,
     }) ?? Hotkey.None;
 
     public HotkeyState StateOf(CaptureMode mode) => _hotkeyState.GetValueOrDefault(mode);
@@ -489,10 +484,9 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         switch (m)
         {
             case CaptureMode.Region: _cfg.RegionHotkey = text; break;
-            case CaptureMode.Fullscreen: _cfg.FullscreenHotkey = text; break;
             case CaptureMode.Record: _cfg.RecordHotkey = text; break;
             case CaptureMode.Text: _cfg.TextHotkey = text; break;
-            default: _cfg.WindowHotkey = text; break;
+            default: _cfg.FullscreenHotkey = text; break;
         }
     }
 
@@ -653,7 +647,6 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     {
         SetMenu(_region, "Capture region", CaptureMode.Region);
         SetMenu(_fullscreen, "Capture all screens", CaptureMode.Fullscreen);
-        SetMenu(_window, "Capture active window", CaptureMode.Window);
         SetMenu(_textItem, "Grab text", CaptureMode.Text);
         SetMenu(_recordItem, _recorder != null ? "Stop recording" : "Record a clip", CaptureMode.Record);
         _autostart.Checked = _autostartOn;

@@ -31,7 +31,7 @@ interface ISettingsHost
 sealed class SettingsForm : Form
 {
     const int CardWidth = 412, Inner = CardWidth - 32;
-    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Window, CaptureMode.Record, CaptureMode.Text];
+    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Record, CaptureMode.Text];
 
     readonly ISettingsHost _app;
     readonly Dictionary<CaptureMode, Pill> _keys = [];
@@ -98,7 +98,6 @@ sealed class SettingsForm : Form
             (CaptureMode.Region, "Region", "Drag a rectangle anywhere, across screens too, or click a window to take just that window. " +
                 "Arrow keys move the pointer by one pixel (Shift: ten), Enter takes what is highlighted, Esc or a right-click cancels."),
             (CaptureMode.Fullscreen, "All screens", "Every screen as one image, sharp even when your monitors use different scaling."),
-            (CaptureMode.Window, "Window", "The window in front (the active one), without its shadow. Windows 11's rounded corners stay transparent."),
             (CaptureMode.Record, "Record a clip", "Pick an area, a ring fills for a second, then it records as an MP4. " +
                 "Press the hotkey again or Stop to keep it, Esc or Cancel to throw it away."),
             (CaptureMode.Text, "Grab text", "Pick an area and the text in it goes to the clipboard, read by Windows itself, on this PC. " +
