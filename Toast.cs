@@ -40,6 +40,7 @@ sealed class Toast : Form
     readonly float _s;
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
     Rectangle _pictureRect, _iconRect, _linkRect, _closeRect, _detailRect;
+    int _titleH; // the title row: tall enough for descenders (Cooldown's p, g, y hang below Font.Height)
     long _shownAt, _fadeFrom;
     bool _hover, _hoverLink, _hoverClose, _closing;
 
@@ -72,6 +73,7 @@ sealed class Toast : Form
 
         var titleFont = Theme.PixelFont(14 * _s, true);
         var small = Theme.PixelFont(12.5f * _s);
+        _titleH = Math.Max(titleFont.Height, TextRenderer.MeasureText("Agjpqy", titleFont, Size.Empty, TextFormatFlags.NoPadding).Height) + Px(2);
         int pad = Px(12), width = Px(o.Picture != null ? 320 : 340), inner = width - 2 * pad;
         int linkW = o.Link != null ? TextRenderer.MeasureText(o.Link, Theme.PixelFont(12 * _s), Size.Empty, TextFormatFlags.NoPadding).Width : 0;
         int height;
@@ -89,7 +91,7 @@ sealed class Toast : Form
             }
             _pictureRect = new Rectangle(pad, pad, inner, Math.Max(size.Height, Px(60)));
             int top = _pictureRect.Bottom + Px(10);
-            _detailRect = new Rectangle(pad, top + titleFont.Height + Px(2), inner, small.Height + Px(2));
+            _detailRect = new Rectangle(pad, top + _titleH + Px(2), inner, small.Height + Px(4));
             height = _detailRect.Bottom + pad;
             if (linkW > 0) _linkRect = new Rectangle(width - pad - linkW, top + Px(2), linkW, titleFont.Height);
         }
@@ -102,7 +104,7 @@ sealed class Toast : Form
             // At most 3 lines, measured as real lines (line spacing is taller than Font.Height, so 3 x Height cut the last one).
             int threeLines = TextRenderer.MeasureText("A\nA\nA", small, new Size(textW, 0), flags).Height;
             int dh = _detail.Length == 0 ? 0 : Math.Min(TextRenderer.MeasureText(_detail, small, new Size(textW, 0), flags).Height, threeLines);
-            _detailRect = new Rectangle(x, pad + titleFont.Height + Px(3), textW, dh);
+            _detailRect = new Rectangle(x, pad + _titleH + Px(3), textW, dh);
             height = Math.Max(_iconRect.Bottom, _detailRect.Bottom) + pad + Px(2);
             if (linkW > 0) { _linkRect = new Rectangle(x, _detailRect.Bottom + Px(6), linkW, small.Height); height = _linkRect.Bottom + pad; }
         }
@@ -240,7 +242,7 @@ sealed class Toast : Form
             g.Restore(state);
             int top = _pictureRect.Bottom + Px(10), pad = _pictureRect.X;
             int right = _o.Link != null ? _linkRect.Left - Px(8) : Width - pad;
-            TextRenderer.DrawText(g, _title, titleFont, new Rectangle(pad, top, right - pad, titleFont.Height), kindColor ?? p.Text, line);
+            TextRenderer.DrawText(g, _title, titleFont, new Rectangle(pad, top, right - pad, _titleH), kindColor ?? p.Text, line);
             TextRenderer.DrawText(g, _detail, small, _detailRect, p.TextSecondary, line);
         }
         else
@@ -258,7 +260,7 @@ sealed class Toast : Form
                 g.DrawEllipse(ring, r);
             }
             int x = _detailRect.X;
-            TextRenderer.DrawText(g, _title, titleFont, new Rectangle(x, _iconRect.Y - Px(2), _closeRect.Left - x - Px(4), titleFont.Height), p.Text, line);
+            TextRenderer.DrawText(g, _title, titleFont, new Rectangle(x, _iconRect.Y - Px(2), _closeRect.Left - x - Px(4), _titleH), p.Text, line);
             TextRenderer.DrawText(g, _detail, small, _detailRect, p.TextSecondary,
                 TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
         }

@@ -39,3 +39,30 @@ public class ColorFormatsTests
         finally { System.Globalization.CultureInfo.CurrentCulture = saved; }
     }
 }
+
+public class PaletteTests
+{
+    static readonly Color Picked = Color.FromArgb(241, 186, 106);
+
+    [Fact]
+    public void Step_zero_is_the_picked_colour() => Assert.Equal(Picked.ToArgb(), ColorFormats.Variant(Picked, 0).ToArgb());
+
+    [Fact]
+    public void Neighbours_differ_and_a_full_turn_comes_back()
+    {
+        var set = Enumerable.Range(-2, 5).Select(i => ColorFormats.Variant(Picked, i).ToArgb()).ToHashSet();
+        Assert.Equal(5, set.Count);
+        var back = ColorFormats.Variant(Picked, 12);
+        Assert.InRange(Math.Abs(back.R - Picked.R) + Math.Abs(back.G - Picked.G) + Math.Abs(back.B - Picked.B), 0, 6);
+    }
+
+    [Fact]
+    public void Greys_step_through_lightness()
+    {
+        var grey = Color.FromArgb(128, 128, 128);
+        var darker = ColorFormats.Variant(grey, -1);
+        var lighter = ColorFormats.Variant(grey, 1);
+        Assert.True(darker.R < grey.R && lighter.R > grey.R);
+        Assert.Equal(lighter.R, lighter.B);
+    }
+}

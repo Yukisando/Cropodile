@@ -317,8 +317,14 @@ if (args.Length > 1 && args[1] == "color")
         t.Close();
         using var f = new ColorForm(c);
         f.Show();
-        for (int i = 0; i < 10; i++) { Application.DoEvents(); Thread.Sleep(15); }
-        using (var bmp = new Bitmap(f.Width, f.Height)) { f.DrawToBitmap(bmp, new Rectangle(Point.Empty, f.Size)); bmp.Save(Path.Combine(outDir, $"color-form-{name}.png")); }
+        foreach (var step in new[] { 0, 2 })
+        {
+            f.Pick(step, copy: false);
+            for (int i = 0; i < 30; i++) { Application.DoEvents(); Thread.Sleep(15); }
+            using var bmp = new Bitmap(f.Width, f.Height);
+            f.DrawToBitmap(bmp, new Rectangle(Point.Empty, f.Size));
+            bmp.Save(Path.Combine(outDir, $"color-form-{name}-{step}.png"));
+        }
         f.Close();
     }
     return;
