@@ -295,6 +295,34 @@ if (args.Length > 1 && args[1] == "textpreview")
     }
     return;
 }
+if (args.Length > 1 && args[1] == "color")
+{
+    // Grab color: the picker over the real screens, the toast and the details window, light and dark.
+    using (var shot = Snapshot.Take(withWindows: false))
+    {
+        var at = Native.CursorPos();
+        using var pic = RegionPicker.RenderPreview(shot, at, null, new PickerOptions(true, true, false, "Click a pixel to copy its color  ·  Esc cancels", PickPixel: true));
+        pic.Save(Path.Combine(outDir, "color-picker.png"));
+    }
+    var c = Color.FromArgb(0xFF, 0x6F, 0x59);
+    foreach (var dark in new[] { false, true })
+    {
+        Theme.ForceDark = dark;
+        Theme.Reload();
+        var name = dark ? "dark" : "light";
+        Toast.Show("#FF6F59 copied!", "rgb(255, 111, 89)  ·  Click for more formats", new ToastOptions { Picture = TrayApp.ColorSwatch(c) });
+        for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(15); }
+        var t = Toast.Current!;
+        using (var bmp = new Bitmap(t.Width, t.Height)) { t.DrawToBitmap(bmp, new Rectangle(Point.Empty, t.Size)); bmp.Save(Path.Combine(outDir, $"color-toast-{name}.png")); }
+        t.Close();
+        using var f = new ColorForm(c);
+        f.Show();
+        for (int i = 0; i < 10; i++) { Application.DoEvents(); Thread.Sleep(15); }
+        using (var bmp = new Bitmap(f.Width, f.Height)) { f.DrawToBitmap(bmp, new Rectangle(Point.Empty, f.Size)); bmp.Save(Path.Combine(outDir, $"color-form-{name}.png")); }
+        f.Close();
+    }
+    return;
+}
 if (args.Length > 1 && args[1] == "audio")
 {
     var lines = new List<string> { $"main {Thread.CurrentThread.GetApartmentState()}: {(LoopbackAudio.TryOpen() is { } a1 ? "ok " + a1.Format : LoopbackAudio.LastError)}" };
@@ -361,7 +389,7 @@ using (var shot = snap.Crop(Rectangle.FromLTRB(-1800, 200, 1201, 901)))
 
 sealed class FakeHost : ISettingsHost
 {
-    public Hotkey HotkeyOf(CaptureMode m) => Hotkey.Parse(m switch { CaptureMode.Region => "Shift+Alt+S", CaptureMode.Record => "Shift+Alt+R", CaptureMode.Text => "Shift+Alt+T", _ => "Ctrl+PrintScreen" })!.Value;
+    public Hotkey HotkeyOf(CaptureMode m) => Hotkey.Parse(m switch { CaptureMode.Region => "Shift+Alt+S", CaptureMode.Record => "Shift+Alt+R", CaptureMode.Text => "Shift+Alt+T", CaptureMode.Color => "Shift+Alt+C", _ => "Ctrl+PrintScreen" })!.Value;
     public HotkeyState StateOf(CaptureMode m) => m == CaptureMode.Fullscreen ? HotkeyState.InUse : HotkeyState.Ready;
     public void SetHotkey(CaptureMode mode, Hotkey hk) { }
     public void BeginRecord(Action<Hotkey?> done) { }

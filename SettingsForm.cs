@@ -31,7 +31,7 @@ interface ISettingsHost
 sealed class SettingsForm : Form
 {
     const int CardWidth = 412, Inner = CardWidth - 32;
-    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Record, CaptureMode.Text];
+    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Record, CaptureMode.Text, CaptureMode.Color];
 
     readonly ISettingsHost _app;
     readonly Dictionary<CaptureMode, Pill> _keys = [];
@@ -102,6 +102,8 @@ sealed class SettingsForm : Form
                 "Press the hotkey again or Stop to keep it, Esc or Cancel to throw it away."),
             (CaptureMode.Text, "Grab text", "Pick an area and the text in it goes to the clipboard, read by Windows itself, on this PC. " +
                 "Click the preview to open the text in your editor, right-click it to take the text off the clipboard."),
+            (CaptureMode.Color, "Grab color", "Click any pixel and its color goes to the clipboard as #RRGGBB. " +
+                "Click the preview for RGB, HSL, CMYK, Unity and Flutter formats; any other click dismisses it."),
         })
         {
             int top = row == 0 ? 0 : 6;

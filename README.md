@@ -37,6 +37,7 @@ build it yourself (see below).
 | **Ctrl+Print Screen** | All screens, as one image |
 | **Shift+Alt+R** | Record a clip (press again to stop) |
 | **Shift+Alt+T** | Grab text: the text in an area, copied to the clipboard |
+| **Shift+Alt+C** | Grab color: click a pixel, its hex (#RRGGBB) is copied |
 
 Change any of them in Settings: press **Record**, then the keys you want (Print Screen and Win
 combinations work). Esc cancels, Backspace turns that hotkey off.
@@ -120,7 +121,7 @@ The only thing Cropodile sends anywhere is that request for the latest release (
   "RegionHotkey": "Shift+Alt+S", "FullscreenHotkey": "Ctrl+PrintScreen",
   "CopyToClipboard": true, "SaveToFile": true, "Folder": "C:\\Users\\you\\Pictures\\Screenshots", "AppNamePrefix": true,
   "ShowToast": true, "PlaySound": true, "Magnifier": true, "Crosshair": true, "DetectWindows": true,
-  "RecordHotkey": "Shift+Alt+R", "RecordAudio": false, "TextHotkey": "Shift+Alt+T"
+  "RecordHotkey": "Shift+Alt+R", "RecordAudio": false, "TextHotkey": "Shift+Alt+T", "ColorHotkey": "Shift+Alt+C"
 }
 ```
 

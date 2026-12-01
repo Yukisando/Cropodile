@@ -9,6 +9,7 @@ sealed class Config
     public string FullscreenHotkey { get; set; } = "Ctrl+PrintScreen";
     public string RecordHotkey { get; set; } = "Shift+Alt+R";
     public string TextHotkey { get; set; } = "Shift+Alt+T";
+    public string ColorHotkey { get; set; } = "Shift+Alt+C";
     public bool RecordAudio { get; set; }
     public bool CopyToClipboard { get; set; } = true;
     public bool SaveToFile { get; set; } = true;
@@ -58,6 +59,7 @@ sealed class Config
                     case "fullscreenhotkey" when s != null && Hotkey.Parse(s) != null: c.FullscreenHotkey = s; break;
                     case "recordhotkey" when s != null && Hotkey.Parse(s) != null: c.RecordHotkey = s; break;
                     case "texthotkey" when s != null && Hotkey.Parse(s) != null: c.TextHotkey = s; break;
+                    case "colorhotkey" when s != null && Hotkey.Parse(s) != null: c.ColorHotkey = s; break;
                     case "recordaudio" when b != null: c.RecordAudio = b.Value; break;
                     case "folder" when !string.IsNullOrWhiteSpace(s): c.Folder = Environment.ExpandEnvironmentVariables(s); break;
                     case "copytoclipboard" when b != null: c.CopyToClipboard = b.Value; break;
@@ -87,7 +89,7 @@ sealed class Config
     }
 }
 
-enum CaptureMode { Region, Fullscreen, Record, Text } // the number + 1 is the hotkey id: add new modes at the end
+enum CaptureMode { Region, Fullscreen, Record, Text, Color } // the number + 1 is the hotkey id: add new modes at the end
 
 enum HotkeyState { Off, Ready, InUse }
 
@@ -95,12 +97,12 @@ sealed record UpdateInfo(Updater.Release? Available, bool Checking, bool Install
 
 sealed class TrayApp : ApplicationContext, ISettingsHost
 {
-    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Record, CaptureMode.Text];
+    static readonly CaptureMode[] Modes = [CaptureMode.Region, CaptureMode.Fullscreen, CaptureMode.Record, CaptureMode.Text, CaptureMode.Color];
     const int EscId = 99;
 
     readonly Config _cfg = Config.Load();
     readonly NotifyIcon _icon;
-    readonly ToolStripMenuItem _autostart, _region, _fullscreen, _recordItem, _textItem;
+    readonly ToolStripMenuItem _autostart, _region, _fullscreen, _recordItem, _textItem, _colorItem;
     readonly HotkeyWindow _hotkeys;
     readonly Dictionary<CaptureMode, HotkeyState> _hotkeyState = [];
     readonly Native.HookProc _recordProc;
@@ -117,9 +119,10 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         _fullscreen = new ToolStripMenuItem("Capture all screens", null, (_, _) => Later(CaptureMode.Fullscreen));
         _recordItem = new ToolStripMenuItem("Record a clip", null, (_, _) => Later(CaptureMode.Record));
         _textItem = new ToolStripMenuItem("Grab text", null, (_, _) => Later(CaptureMode.Text));
+        _colorItem = new ToolStripMenuItem("Grab color", null, (_, _) => Later(CaptureMode.Color));
         _autostart = new ToolStripMenuItem("Start with Windows", null, (_, _) => SetStartWithWindows(!_autostart!.Checked));
         menu.Items.AddRange([
-            _region, _fullscreen, _recordItem, _textItem, new ToolStripSeparator(),
+            _region, _fullscreen, _recordItem, _textItem, _colorItem, new ToolStripSeparator(),
             new ToolStripMenuItem("Open screenshots folder", null, (_, _) => Output.OpenFolder(_cfg.Folder)),
             new ToolStripMenuItem("Settings...", null, (_, _) => ShowSettings()),
             _autostart, new ToolStripSeparator(),
@@ -240,6 +243,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     {
         if (mode == CaptureMode.Record) { await Record(); return; }
         if (mode == CaptureMode.Text) { await GrabText(); return; }
+        if (mode == CaptureMode.Color) { await GrabColor(); return; }
         if (_busy || _record != null) return;
         _busy = true;
         try
@@ -433,6 +437,56 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         finally { _busy = false; }
     }
 
+    // ---- color grab ----
+
+    // Hotkey, then the screen freezes (not dimmed) with the magnifier; a click copies that pixel's colour as #RRGGBB.
+    // The toast's left click opens every format (ColorForm); any other click just closes it.
+    async Task GrabColor()
+    {
+        if (_busy || _record != null) return;
+        _busy = true;
+        try
+        {
+            Color color;
+            Point at;
+            using (var snap = Snapshot.Take(withWindows: false))
+            {
+                var options = new PickerOptions(true, _cfg.Crosshair, false, "Click a pixel to copy its color  ·  Esc cancels", PickPixel: true);
+                var sel = await RegionPicker.Pick(snap, options);
+                if (sel == null) return;
+                at = sel.Bounds.Location;
+                color = RegionPicker.PixelOf(snap, at);
+            }
+            var hex = ColorFormats.Hex(color);
+            string? problem = null;
+            try { Output.CopyText(hex); }
+            catch (Exception e) { problem = "Could not copy to the clipboard: " + e.Message; ShowError(problem); }
+            if (_cfg.PlaySound) Output.PlaySnap();
+            if (!_cfg.ShowToast) return;
+            Toast.Show(problem == null ? $"{hex} copied!" : $"{hex}, not copied",
+                $"rgb({color.R}, {color.G}, {color.B})  ·  Click for more formats", new ToastOptions
+                {
+                    Picture = ColorSwatch(color),
+                    Near = at,
+                    Click = () => ColorForm.ShowFor(color),
+                    RightClick = () => { },
+                    MiddleClick = () => { },
+                });
+        }
+        catch (Exception e) { ShowError("Color grab failed: " + e.Message); }
+        finally { _busy = false; }
+    }
+
+    // A flat bar of the colour for the toast's picture, at the toast's width.
+    internal static Bitmap ColorSwatch(Color c)
+    {
+        float s = Toast.ScaleAt();
+        var bmp = new Bitmap((int)(296 * s), (int)(64 * s));
+        using var g = Graphics.FromImage(bmp);
+        g.Clear(c);
+        return bmp;
+    }
+
     // ---- hotkeys ----
 
     public Hotkey HotkeyOf(CaptureMode mode) => Hotkey.Parse(mode switch
@@ -440,6 +494,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         CaptureMode.Region => _cfg.RegionHotkey,
         CaptureMode.Record => _cfg.RecordHotkey,
         CaptureMode.Text => _cfg.TextHotkey,
+        CaptureMode.Color => _cfg.ColorHotkey,
         _ => _cfg.FullscreenHotkey,
     }) ?? Hotkey.None;
 
@@ -486,6 +541,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             case CaptureMode.Region: _cfg.RegionHotkey = text; break;
             case CaptureMode.Record: _cfg.RecordHotkey = text; break;
             case CaptureMode.Text: _cfg.TextHotkey = text; break;
+            case CaptureMode.Color: _cfg.ColorHotkey = text; break;
             default: _cfg.FullscreenHotkey = text; break;
         }
     }
@@ -648,6 +704,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         SetMenu(_region, "Capture region", CaptureMode.Region);
         SetMenu(_fullscreen, "Capture all screens", CaptureMode.Fullscreen);
         SetMenu(_textItem, "Grab text", CaptureMode.Text);
+        SetMenu(_colorItem, "Grab color", CaptureMode.Color);
         SetMenu(_recordItem, _recorder != null ? "Stop recording" : "Record a clip", CaptureMode.Record);
         _autostart.Checked = _autostartOn;
         _settings?.RefreshState();

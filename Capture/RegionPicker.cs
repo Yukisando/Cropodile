@@ -9,7 +9,9 @@ public enum SelectionKind { Region, Window, Monitor }
 // What the user picked, in physical desktop pixels.
 public sealed record Selection(Rectangle Bounds, SelectionKind Kind, WindowInfo? Window);
 
-public sealed record PickerOptions(bool Magnifier = true, bool Crosshair = true, bool DetectWindows = true, string? Hint = null);
+// PickPixel: grab color mode. The screen stays bright, the magnifier is always on, a click picks the pixel under the
+// pointer (a 1 x 1 selection) instead of a window or an area.
+public sealed record PickerOptions(bool Magnifier = true, bool Crosshair = true, bool DetectWindows = true, string? Hint = null, bool PickPixel = false);
 
 // The region picker: shows the frozen snapshot dimmed over every monitor, lets the user drag a rectangle anywhere
 // (across monitors too) or click a window, and returns the selection. It knows nothing about what happens next, so
@@ -112,6 +114,10 @@ public sealed class RegionPicker : IDisposable
         return new Selection(m.Bounds, SelectionKind.Monitor, null);
     }
 
+    Selection PixelSelection => new(new Rectangle(_cursor, new Size(1, 1)), SelectionKind.Region, null);
+
+    bool Magnifier => _opt.Magnifier || _opt.PickPixel;
+
     Rectangle DragRect => _anchor is Point a ? _layout.Span(a, _cursor) : Rectangle.Empty;
 
     void PointerMoved()
@@ -139,6 +145,7 @@ public sealed class RegionPicker : IDisposable
         bool drag = _dragging;
         _anchor = null;
         _dragging = false;
+        if (_opt.PickPixel) { Finish(PixelSelection); return; }
         if (drag && r.Width >= 2 && r.Height >= 2) Finish(new Selection(r, SelectionKind.Region, null));
         else if (HoverAt(_cursor) is { } h) Finish(h); // a click: the window (or monitor) under the pointer
         else Redraw();
@@ -156,6 +163,7 @@ public sealed class RegionPicker : IDisposable
         switch (e.KeyCode)
         {
             case Keys.Escape: Finish(null); break;
+            case Keys.Enter when _opt.PickPixel: Finish(PixelSelection); break;
             case Keys.Enter when !_dragging && _hover != null: Finish(_hover); break;
             case Keys.Left: Nudge(-step, 0); break;
             case Keys.Right: Nudge(step, 0); break;
@@ -192,7 +200,7 @@ public sealed class RegionPicker : IDisposable
         foreach (var o in _overlays) o.Update();
     }
 
-    Rectangle Lit => _dragging ? DragRect : _hover?.Bounds ?? Rectangle.Empty;
+    Rectangle Lit => _opt.PickPixel ? Rectangle.Empty : _dragging ? DragRect : _hover?.Bounds ?? Rectangle.Empty;
 
     // Desktop areas that differ from the plain dimmed snapshot right now.
     List<Rectangle> Decorations()
@@ -210,7 +218,7 @@ public sealed class RegionPicker : IDisposable
             list.Add(new Rectangle(_layout.Bounds.X, _cursor.Y - 1, _layout.Bounds.Width, 3));
             list.Add(new Rectangle(_cursor.X - 1, _layout.Bounds.Y, 3, _layout.Bounds.Height));
         }
-        if (_opt.Magnifier) list.Add(Rectangle.Inflate(MagnifierRect(), 2, 2));
+        if (Magnifier) list.Add(Rectangle.Inflate(MagnifierRect(), 2, 2));
         return list;
     }
 
@@ -256,7 +264,7 @@ public sealed class RegionPicker : IDisposable
         g.CompositingMode = CompositingMode.SourceCopy;
         g.InterpolationMode = InterpolationMode.NearestNeighbor;
         g.PixelOffsetMode = PixelOffsetMode.Half;
-        g.DrawImage(o.Dim, clip, clip, GraphicsUnit.Pixel);
+        g.DrawImage(_opt.PickPixel ? o.Bright : o.Dim, clip, clip, GraphicsUnit.Pixel);
 
         var lit = Lit;
         if (!lit.IsEmpty)
@@ -269,7 +277,7 @@ public sealed class RegionPicker : IDisposable
         g.TranslateTransform(-mb.X, -mb.Y); // from here on, draw in desktop coordinates
         float s = o.Monitor.Scale;
 
-        if (_opt.Crosshair && !(_opt.Magnifier && MagnifierRect().Contains(_cursor)))
+        if (_opt.Crosshair && !(Magnifier && MagnifierRect().Contains(_cursor)))
         {
             using var dark = new Pen(Color.FromArgb(110, 0, 0, 0), 1);
             using var light = new Pen(Color.FromArgb(200, 255, 255, 255), 1);
@@ -299,7 +307,7 @@ public sealed class RegionPicker : IDisposable
             int w = size.Width + (int)(24 * s), h = size.Height + (int)(12 * s);
             DrawLabel(g, new Rectangle(mb.X + (mb.Width - w) / 2, mb.Y + (int)(24 * s), w, h), hint, o.Monitor);
         }
-        if (_opt.Magnifier && o.Monitor == _layout.NearestMonitor(_cursor)) DrawMagnifier(g, o.Monitor);
+        if (Magnifier && o.Monitor == _layout.NearestMonitor(_cursor)) DrawMagnifier(g, o.Monitor);
     }
 
     void DrawLabel(Graphics g, Rectangle r, string text, Monitor m)
@@ -367,11 +375,14 @@ public sealed class RegionPicker : IDisposable
         TextRenderer.DrawText(g, $"{local.X}, {local.Y}", font, new Rectangle(x0, top + lineH, info.Right - x0, lineH), Color.FromArgb(170, 170, 170), flags);
     }
 
-    Color PixelAt(Point desktop)
+    Color PixelAt(Point desktop) => PixelOf(_snap, desktop);
+
+    // The colour of one desktop pixel in a snapshot (opaque; black outside every monitor).
+    public static Color PixelOf(Snapshot snap, Point desktop)
     {
-        var p = _layout.ToImage(desktop);
-        if (p.X < 0 || p.Y < 0 || p.X >= _snap.Image.Width || p.Y >= _snap.Image.Height) return Color.Black;
-        var c = _snap.Image.GetPixel(p.X, p.Y);
+        var p = snap.Layout.ToImage(desktop);
+        if (p.X < 0 || p.Y < 0 || p.X >= snap.Image.Width || p.Y >= snap.Image.Height) return Color.Black;
+        var c = snap.Image.GetPixel(p.X, p.Y);
         return Color.FromArgb(255, c.R, c.G, c.B);
     }
 
