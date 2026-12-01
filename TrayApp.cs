@@ -129,6 +129,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             new ToolStripMenuItem("Exit", null, (_, _) => Quit()),
         ]);
         _icon = new NotifyIcon { ContextMenuStrip = menu, Visible = true, Icon = TrayIcon(), Text = "Cropodile" };
+        Toast.AppIcon = Glyph.Render; // compact notices show the app icon
         _icon.DoubleClick += (_, _) => ShowSettings();
         _icon.BalloonTipClicked += (_, _) => ShowSettings();
 
@@ -169,30 +170,65 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     async Task ShowWelcome(bool updated)
     {
         await Task.Delay(600); // let the tray icon settle first
-        var v = Updater.Current;
-        var where = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1, 1);
-        float scale = DesktopLayout.Current().Monitors.FirstOrDefault(m => m.Primary)?.Scale ?? 1;
-        using var icon = Glyph.Render((int)(88 * scale));
+        var v = Updater.Current.ToString(3);
+        using var icon = CardIcon();
         if (updated)
-            Toast.ShowMessage(icon, "Cropodile updated!", $"Version {v.ToString(3)}  ·  Click to see what's new", where,
-                () => Output.Open($"https://github.com/Yukisando/Cropodile/releases/tag/v{v.ToString(3)}"), rightClick: ShowSettings);
+            Toast.Show("Cropodile updated!", $"Version {v}  ·  Click to see what's new", new ToastOptions
+            {
+                Picture = icon,
+                Click = () => Output.Open($"https://github.com/Yukisando/Cropodile/releases/tag/v{v}"),
+                RightClick = ShowSettings,
+            });
         else
-            Toast.ShowMessage(icon, "Cropodile installed!", $"Press {HotkeyOf(CaptureMode.Region).Display} to snap  ·  Click for Settings", where, ShowSettings);
+            Toast.Show("Cropodile installed!", $"Press {HotkeyOf(CaptureMode.Region).Display} to snap  ·  Click for Settings",
+                new ToastOptions { Picture = icon, Click = ShowSettings });
     }
 
     // A new release: click the card to update now (Cropodile downloads it and restarts), right-click to open Settings.
     void ShowUpdateAvailable(Updater.Release r)
     {
-        var where = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1, 1);
-        float scale = DesktopLayout.Current().Monitors.FirstOrDefault(m => m.Primary)?.Scale ?? 1;
-        using var icon = Glyph.Render((int)(88 * scale));
-        Toast.ShowMessage(icon, "Update available!", $"Cropodile {r.Version.ToString(3)}  ·  Click to update now", where, () =>
+        using var icon = CardIcon();
+        Toast.Show("Update available!", $"Cropodile {r.Version.ToString(3)}  ·  Click to update now", new ToastOptions
         {
-            using var again = Glyph.Render((int)(88 * scale));
-            Toast.ShowMessage(again, "Updating Cropodile...", "It restarts by itself in a moment", where, null, ShowSettings);
-            _ = InstallUpdate();
-        }, rightClick: ShowSettings, showMs: 12000);
+            Picture = icon,
+            Click = () =>
+            {
+                Toast.Show("Updating Cropodile...", "It restarts by itself in a moment", new ToastOptions { RightClick = ShowSettings });
+                _ = InstallUpdate();
+            },
+            RightClick = ShowSettings,
+            ShowMs = 12000,
+        });
     }
+
+    static Bitmap CardIcon() => Glyph.Render((int)(88 * Toast.ScaleAt()));
+
+    static Point Center(Rectangle r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
+
+    // A capture's preview card on the capture's monitor: click opens the file, middle-click shows it in its folder,
+    // right-click deletes it at once, no confirmation (Nathan's spec; the clipboard keeps the capture).
+    static ToastOptions FileCard(Bitmap picture, string? path, Rectangle bounds) => new()
+    {
+        Picture = picture,
+        Checkerboard = true,
+        Near = Center(bounds),
+        Click = path == null ? null : () => Output.Open(path),
+        MiddleClick = path == null ? null : () => Output.ShowInFolder(path),
+        RightClick = path == null ? null : () => Output.DeleteKeepingClipboard(path),
+        Link = path == null ? null : "Show in folder",
+        LinkClick = path == null ? null : () => Output.ShowInFolder(path),
+    };
+
+    // Grab text's preview: click opens the text in the default editor, right-click takes it off the clipboard (only if
+    // unchanged), middle-click does nothing.
+    static ToastOptions TextCard(Bitmap picture, string? text, Rectangle bounds) => new()
+    {
+        Picture = picture,
+        Checkerboard = true,
+        Near = Center(bounds),
+        Click = text == null ? null : () => Output.Open(Output.SaveTempText(text)),
+        RightClick = text == null ? null : () => Output.ClearTextIfOurs(text),
+    };
 
     // Menu clicks run after the menu has closed, so it is not in the picture.
     async void Later(CaptureMode mode)
@@ -250,7 +286,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             (true, null) => "Copied to the clipboard",
             _ => problem ?? "Not copied or saved (see Settings)",
         };
-        Toast.Show(r.Image, open, problem == null ? "Snapped!" : "Snapped, with a problem", $"{r.Image.Width} × {r.Image.Height}  ·  {detail}", r.Bounds);
+        Toast.Show(problem == null ? "Snapped!" : "Snapped, with a problem", $"{r.Image.Width} × {r.Image.Height}  ·  {detail}", FileCard(r.Image, open, r.Bounds));
     }
 
     // ---- recording ----
@@ -362,8 +398,8 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         };
         string time = len.TotalHours >= 1 ? $"{(int)len.TotalHours}:{len.Minutes:00}:{len.Seconds:00}" : $"{(int)len.TotalMinutes}:{len.Seconds:00}";
         if (r.StoppedLowDisk) ShowError("Recording stopped: less than 1 GB left on the disk. The clip is kept.");
-        Toast.Show(r.Thumbnail, path, r.StoppedLowDisk ? "Recorded (disk almost full)" : problem.Length == 0 ? "Recorded!" : "Recorded, with a problem",
-            time + "  ·  " + mb.ToString("0.0") + " MB  ·  " + what, r.Bounds);
+        Toast.Show(r.StoppedLowDisk ? "Recorded (disk almost full)" : problem.Length == 0 ? "Recorded!" : "Recorded, with a problem",
+            time + "  ·  " + mb.ToString("0.0") + " MB  ·  " + what, FileCard(r.Thumbnail, path, r.Bounds));
     }
 
     // ---- text grab ----
@@ -384,7 +420,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             catch (Exception e) { ShowError(e.Message); return; }
             if (text.Length == 0)
             {
-                if (_cfg.ShowToast) Toast.ShowText(result.Image, null, "No text found", "Try a bigger area, or text with more contrast", result.Bounds);
+                if (_cfg.ShowToast) Toast.Show("No text found", "Try a bigger area, or text with more contrast", TextCard(result.Image, null, result.Bounds));
                 return;
             }
             string? problem = null;
@@ -394,8 +430,8 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             if (!_cfg.ShowToast) return;
             int lines = text.Split('\n').Length, chars = text.Replace("\r", "").Replace("\n", "").Length;
             string size = lines == 1 ? $"{chars} characters" : $"{lines} lines";
-            Toast.ShowText(result.Image, text, problem == null ? "Text copied!" : "Text found, not copied",
-                $"{size}  ·  {TextGrab.Excerpt(text)}", result.Bounds);
+            Toast.Show(problem == null ? "Text copied!" : "Text found, not copied",
+                $"{size}  ·  {TextGrab.Excerpt(text)}", TextCard(result.Image, text, result.Bounds));
         }
         catch (Exception e) { ShowError("Text grab failed: " + e.Message); }
         finally { _busy = false; }
@@ -654,7 +690,13 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         return s != null ? new Icon(s) : SystemIcons.Application;
     }
 
-    void Balloon(string title, string text, ToolTipIcon kind = ToolTipIcon.Info) => _icon.ShowBalloonTip(3000, title, text, kind);
+    // Every notification is a Cropodile card (same look as Settings), never a Windows balloon; a click opens Settings.
+    void Balloon(string title, string text, ToolTipIcon kind = ToolTipIcon.Info) =>
+        Toast.Show(title, text, new ToastOptions
+        {
+            Kind = kind switch { ToolTipIcon.Error => ToastKind.Error, ToolTipIcon.Warning => ToastKind.Warning, _ => ToastKind.Info },
+            Click = ShowSettings,
+        });
 
     void ShowError(string msg)
     {

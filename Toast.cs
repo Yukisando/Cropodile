@@ -1,104 +1,135 @@
 using System.Drawing.Drawing2D;
-using Cropodile.Capture;
-using Monitor = Cropodile.Capture.Monitor;
+using System.Runtime.InteropServices;
 
 namespace Cropodile;
 
-// The small card that pops up in the corner after a capture: the image, what was done with it, and a link to its
-// folder. Click it to open the image. It never takes focus, waits while the pointer is on it, then fades away.
-// Fully owner-drawn at the scale of the monitor it sits on (it is placed on the monitor of the capture).
+public enum ToastKind { Info, Warning, Error }
+
+// What a toast shows and what clicks on it do. Every action is optional; a click always closes the toast after its
+// action runs (except a middle click with no MiddleClick, which does nothing).
+public sealed record ToastOptions
+{
+    public Bitmap? Picture { get; init; }          // big picture on top (a capture, the app icon); none = compact notice
+    public bool Checkerboard { get; init; }        // draw the picture over a checkerboard (images with transparency)
+    public Action? Click { get; init; }
+    public Action? RightClick { get; init; }
+    public Action? MiddleClick { get; init; }
+    public string? Link { get; init; }             // small link at the right of the title row ("Show in folder")
+    public Action? LinkClick { get; init; }
+    public ToastKind Kind { get; init; } = ToastKind.Info;
+    public int ShowMs { get; init; } = 5000;
+    public Point? Near { get; init; }              // a screen point: the toast goes on that monitor (default: primary)
+}
+
+// ColdSnap's toast (shared skeleton, from Cropodile): a small owner-drawn card in the corner of a monitor that never
+// takes focus, fades in, waits while the pointer is on it, then fades away. One at a time: a new one replaces it.
+// Two layouts: a card with a picture on top, or a compact notice (app icon, title, a few lines). Drawn at the scale of
+// the monitor it sits on, in the theme's colours and font. Set Toast.AppIcon once at startup for notices.
 sealed class Toast : Form
 {
     const int FadeMs = 180;
-    readonly int ShowMs = 5000;
     static Toast? _current;
-    internal static Toast? Current => _current; // for tools/Probe
+    internal static Toast? Current => _current; // for previews
 
-    readonly Bitmap _thumb;
+    // Renders the app icon at a pixel size, for compact notices.
+    public static Func<int, Bitmap>? AppIcon { get; set; }
+
+    readonly ToastOptions _o;
     readonly string _title, _detail;
-    readonly string? _path;
-    readonly bool _textMode;
-    readonly Action? _messageClick, _messageRightClick; // a plain message (installed / updated / update available)
-    readonly bool _message;
-    readonly string? _text; // text grab: the text that went to the clipboard
-    readonly Monitor _monitor;
+    readonly Bitmap? _picture;
     readonly float _s;
     readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
-    Rectangle _thumbRect, _linkRect, _closeRect;
+    Rectangle _pictureRect, _iconRect, _linkRect, _closeRect, _detailRect;
     long _shownAt, _fadeFrom;
     bool _hover, _hoverLink, _hoverClose, _closing;
 
-    public static void Show(Bitmap image, string? path, string title, string detail, Rectangle captureBounds) =>
-        Open(image, path, false, null, title, detail, captureBounds);
-
-    // Text grab: left click opens the text in the default editor, right click takes it off the clipboard, middle click
-    // does nothing. `text` is null when nothing was found (a click just closes it).
-    public static void ShowText(Bitmap image, string? text, string title, string detail, Rectangle captureBounds) =>
-        Open(image, null, true, text, title, detail, captureBounds);
-
-    // A message with a picture (the app icon): a left click runs `click`, any other click just closes it.
-    public static void ShowMessage(Bitmap image, string title, string detail, Rectangle onScreen, Action? click, Action? rightClick = null, int showMs = 5000) =>
-        Open(image, null, false, null, title, detail, onScreen, click, message: true, rightClick, showMs);
-
-    static void Open(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Rectangle captureBounds,
-        Action? click = null, bool message = false, Action? rightClick = null, int showMs = 5000)
+    public static void Show(string title, string detail, ToastOptions? options = null)
     {
         _current?.Close();
-        var layout = DesktopLayout.Current();
-        var m = layout.NearestMonitor(new Point(captureBounds.X + captureBounds.Width / 2, captureBounds.Y + captureBounds.Height / 2));
-        _current = new Toast(image, path, textMode, text, title, detail, m, click, message, rightClick, showMs);
+        _current = new Toast(title, detail, options ?? new ToastOptions());
         _current.FormClosed += (s, _) => { if (_current == s) _current = null; };
         _current.Show();
     }
 
-    Toast(Bitmap image, string? path, bool textMode, string? text, string title, string detail, Monitor m, Action? click, bool message, Action? rightClick, int showMs)
+    public static void CloseCurrent() => _current?.Close();
+
+    Toast(string title, string detail, ToastOptions o)
     {
-        _messageRightClick = rightClick;
-        ShowMs = showMs;
-        _path = path;
-        _messageClick = click;
-        _message = message;
-        _textMode = textMode;
-        _text = text;
+        _o = o;
         _title = title;
         _detail = detail;
-        _monitor = m;
-        _s = m.Scale;
+        var screen = ScreenFor(o.Near);
+        _s = ScaleOf(screen);
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        Text = "Cropodile";
+        Text = Application.ProductName;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        Cursor = Cursors.Hand;
+        Cursor = o.Click != null ? Cursors.Hand : Cursors.Default;
         Opacity = 0;
 
-        int pad = Px(12), width = Px(320), maxThumbH = Px(170);
-        int innerW = width - 2 * pad;
-        float fit = Math.Min(1f, Math.Min(innerW / (float)image.Width, maxThumbH / (float)image.Height));
-        var tsize = new Size(Math.Max(1, (int)(image.Width * fit)), Math.Max(1, (int)(image.Height * fit)));
-        _thumb = new Bitmap(tsize.Width, tsize.Height);
-        using (var g = Graphics.FromImage(_thumb))
+        var titleFont = Theme.PixelFont(14 * _s, true);
+        var small = Theme.PixelFont(12.5f * _s);
+        int pad = Px(12), width = Px(o.Picture != null ? 320 : 340), inner = width - 2 * pad;
+        int linkW = o.Link != null ? TextRenderer.MeasureText(o.Link, Theme.PixelFont(12 * _s), Size.Empty, TextFormatFlags.NoPadding).Width : 0;
+        int height;
+        if (o.Picture is { } pic)
         {
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.DrawImage(image, new Rectangle(Point.Empty, tsize));
+            int maxH = Px(170);
+            float fit = Math.Min(1f, Math.Min(inner / (float)pic.Width, maxH / (float)pic.Height));
+            var size = new Size(Math.Max(1, (int)(pic.Width * fit)), Math.Max(1, (int)(pic.Height * fit)));
+            _picture = new Bitmap(size.Width, size.Height);
+            using (var g = Graphics.FromImage(_picture))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(pic, new Rectangle(Point.Empty, size));
+            }
+            _pictureRect = new Rectangle(pad, pad, inner, Math.Max(size.Height, Px(60)));
+            int top = _pictureRect.Bottom + Px(10);
+            _detailRect = new Rectangle(pad, top + titleFont.Height + Px(2), inner, small.Height + Px(2));
+            height = _detailRect.Bottom + pad;
+            if (linkW > 0) _linkRect = new Rectangle(width - pad - linkW, top + Px(2), linkW, titleFont.Height);
         }
-        int thumbBoxH = Math.Max(tsize.Height, Px(60));
-        _thumbRect = new Rectangle(pad, pad, innerW, thumbBoxH);
-        int textTop = pad + thumbBoxH + Px(10);
-        int lineH = Theme.PixelFont(14 * _s, true).Height;
-        int height = textTop + lineH + Theme.PixelFont(12 * _s).Height + Px(4) + pad;
-        var linkSize = TextRenderer.MeasureText("Show in folder", Theme.PixelFont(12 * _s), Size.Empty, TextFormatFlags.NoPadding);
-        _linkRect = new Rectangle(width - pad - linkSize.Width, textTop + Px(2), linkSize.Width, lineH);
-        _closeRect = new Rectangle(width - pad - Px(28), pad + Px(4), Px(24), Px(24));
-        var wa = m.WorkArea;
+        else
+        {
+            int icon = Px(32);
+            _iconRect = new Rectangle(pad, pad + Px(2), icon, icon);
+            int x = _iconRect.Right + Px(12), textW = width - x - pad; // the close button only covers the title row
+            var flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+            // At most 3 lines, measured as real lines (line spacing is taller than Font.Height, so 3 x Height cut the last one).
+            int threeLines = TextRenderer.MeasureText("A\nA\nA", small, new Size(textW, 0), flags).Height;
+            int dh = _detail.Length == 0 ? 0 : Math.Min(TextRenderer.MeasureText(_detail, small, new Size(textW, 0), flags).Height, threeLines);
+            _detailRect = new Rectangle(x, pad + titleFont.Height + Px(3), textW, dh);
+            height = Math.Max(_iconRect.Bottom, _detailRect.Bottom) + pad + Px(2);
+            if (linkW > 0) { _linkRect = new Rectangle(x, _detailRect.Bottom + Px(6), linkW, small.Height); height = _linkRect.Bottom + pad; }
+        }
+        _closeRect = new Rectangle(width - pad - Px(24), pad, Px(24), Px(24));
+        var wa = screen.WorkingArea;
         Bounds = new Rectangle(wa.Right - width - Px(16), wa.Bottom - height - Px(16), width, height);
         _timer.Tick += (_, _) => Tick();
     }
 
     int Px(float v) => (int)Math.Round(v * _s);
+
+    static Screen ScreenFor(Point? near) => near is { } p ? Screen.FromPoint(p) : Screen.PrimaryScreen ?? Screen.AllScreens[0];
+
+    // The display scale (1 = 100 %) of the monitor a toast near this point would use: size pictures with it.
+    public static float ScaleAt(Point? near = null) => ScaleOf(ScreenFor(near));
+
+    static float ScaleOf(Screen screen)
+    {
+        try
+        {
+            var c = new POINT { x = screen.Bounds.X + screen.Bounds.Width / 2, y = screen.Bounds.Y + screen.Bounds.Height / 2 };
+            var mon = MonitorFromPoint(c, 2);
+            if (GetDpiForMonitor(mon, 0, out uint dpi, out _) == 0) return dpi / 96f;
+        }
+        catch { }
+        return 1;
+    }
 
     protected override bool ShowWithoutActivation => true;
 
@@ -107,8 +138,8 @@ sealed class Toast : Form
         get
         {
             var cp = base.CreateParams;
-            cp.ExStyle |= (int)(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE);
-            cp.ClassStyle |= 0x20000; // CS_DROPSHADOW
+            cp.ExStyle |= 0x80 | 0x08000000; // WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+            cp.ClassStyle |= 0x20000;        // CS_DROPSHADOW
             return cp;
         }
     }
@@ -117,15 +148,16 @@ sealed class Toast : Form
     {
         base.OnHandleCreated(e);
         int round = 2; // DWMWCP_ROUND
-        Native.DwmSetWindowAttribute(Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+        DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
         int dark = Theme.Current.Dark ? 1 : 0;
-        Native.DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
-        Native.SetWindowPos(Handle, Native.HWND_TOPMOST, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, Native.SWP_NOACTIVATE);
+        DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+        SetWindowPos(Handle, new IntPtr(-1), Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, 0x10); // topmost, no activate
     }
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == Native.WM_DPICHANGED) { m.Result = IntPtr.Zero; return; } // drawn for its monitor already
+        if (m.Msg == 0x02E0) { m.Result = IntPtr.Zero; return; } // WM_DPICHANGED: already drawn for its monitor
+        if (m.Msg == 0x21) { m.Result = 3; return; }             // WM_MOUSEACTIVATE: never take focus
         base.WndProc(ref m);
     }
 
@@ -147,8 +179,8 @@ sealed class Toast : Form
             return;
         }
         if (Opacity < 1) Opacity = Math.Min(1, (now - _shownAt) / (double)FadeMs);
-        if (_hover) _shownAt = Math.Max(_shownAt, now - ShowMs + 1500); // after leaving it, it stays a moment longer
-        else if (now - _shownAt > ShowMs) FadeOut();
+        if (_hover) _shownAt = Math.Max(_shownAt, now - _o.ShowMs + 1500); // after leaving it, it stays a moment longer
+        else if (now - _shownAt > _o.ShowMs) FadeOut();
     }
 
     void FadeOut()
@@ -160,49 +192,27 @@ sealed class Toast : Form
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        bool link = _path != null && _linkRect.Contains(e.Location), close = _closeRect.Contains(e.Location);
+        bool link = _o.Link != null && _linkRect.Contains(e.Location), close = _closeRect.Contains(e.Location);
         if (!_hover || link != _hoverLink || close != _hoverClose) { _hover = true; _hoverLink = link; _hoverClose = close; Invalidate(); }
+        Cursor = link || close || _o.Click != null ? Cursors.Hand : Cursors.Default;
         if (_closing) { _closing = false; Opacity = 1; }
     }
 
     protected override void OnMouseLeave(EventArgs e) { _hover = _hoverLink = _hoverClose = false; Invalidate(); }
 
-    // Left click: open. Middle click: show in its folder. Right click: delete the file (the clipboard keeps the
-    // capture) and close, at once, as Nathan asked. The x only closes.
     protected override void OnMouseUp(MouseEventArgs e)
     {
         if (_closeRect.Contains(e.Location)) { Close(); return; }
-        if (_message)
+        Action? action = e.Button switch
         {
-            var action = e.Button == MouseButtons.Left ? _messageClick : e.Button == MouseButtons.Right ? _messageRightClick : null;
-            try { action?.Invoke(); } catch { }
-            Close();
-            return;
-        }
-        if (_textMode)
-        {
-            if (e.Button == MouseButtons.Middle) return;
-            if (e.Button == MouseButtons.Right && _text != null) Output.ClearTextIfOurs(_text);
-            else if (e.Button == MouseButtons.Left && _text != null)
-                try { Output.Open(Output.SaveTempText(_text)); } catch { }
-            Close();
-            return;
-        }
-        if (e.Button == MouseButtons.Right)
-        {
-            if (_path != null) Output.DeleteKeepingClipboard(_path);
-            Close();
-            return;
-        }
-        if (e.Button == MouseButtons.Middle)
-        {
-            if (_path != null) Output.ShowInFolder(_path);
-            Close();
-            return;
-        }
-        if (e.Button != MouseButtons.Left || _path == null) return;
-        if (_linkRect.Contains(e.Location)) Output.ShowInFolder(_path);
-        else Output.Open(_path);
+            MouseButtons.Left when _o.Link != null && _linkRect.Contains(e.Location) => _o.LinkClick,
+            MouseButtons.Left => _o.Click,
+            MouseButtons.Right => _o.RightClick,
+            MouseButtons.Middle => _o.MiddleClick,
+            _ => null,
+        };
+        if (e.Button == MouseButtons.Middle && action == null) return;
+        try { action?.Invoke(); } catch { }
         Close();
     }
 
@@ -212,34 +222,54 @@ sealed class Toast : Form
         var g = e.Graphics;
         g.Clear(_hover ? Theme.Blend(p.Card, p.Text, 0.96f) : p.Card);
         using (var border = new Pen(p.CardBorder)) g.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
-
-        // thumbnail, centred, on a checkerboard so transparent parts read as such
-        var t = new Rectangle(_thumbRect.X + (_thumbRect.Width - _thumb.Width) / 2, _thumbRect.Y + (_thumbRect.Height - _thumb.Height) / 2, _thumb.Width, _thumb.Height);
-        var state = g.Save();
-        using (var clip = Ui.Rounded(_thumbRect, Px(6))) g.SetClip(clip);
-        using (var bg = new SolidBrush(p.Dark ? Color.FromArgb(0x1A, 0x1A, 0x1A) : Color.FromArgb(0xEE, 0xEE, 0xEE))) g.FillRectangle(bg, _thumbRect);
-        if (!_message) // a capture: transparent parts read as such
-            using (var check = new HatchBrush(HatchStyle.LargeCheckerBoard, p.Dark ? Color.FromArgb(0x30, 0x30, 0x30) : Color.FromArgb(0xDD, 0xDD, 0xDD), Color.Transparent))
-                g.FillRectangle(check, t);
-        g.DrawImage(_thumb, t);
-        g.Restore(state);
-
-        int pad = _thumbRect.X, textTop = _thumbRect.Bottom + Px(10);
         var titleFont = Theme.PixelFont(14 * _s, true);
-        var small = Theme.PixelFont(12 * _s);
-        var flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
-        int textRight = _path != null ? _linkRect.Left - Px(8) : Width - pad;
-        TextRenderer.DrawText(g, _title, titleFont, new Rectangle(pad, textTop, textRight - pad, titleFont.Height), p.Text, flags);
-        TextRenderer.DrawText(g, _detail, small, new Rectangle(pad, textTop + titleFont.Height + Px(2), Width - 2 * pad, small.Height + Px(2)), p.TextSecondary, flags);
-        if (_path != null)
+        var small = Theme.PixelFont(12.5f * _s);
+        var line = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
+        var kindColor = _o.Kind switch { ToastKind.Error => Color.FromArgb(0xE0, 0x4B, 0x3F), ToastKind.Warning => Color.FromArgb(0xE8, 0x9A, 0x1E), _ => (Color?)null };
+
+        if (_picture != null)
         {
-            using var u = new Font(small, _hoverLink ? FontStyle.Underline : FontStyle.Regular);
-            TextRenderer.DrawText(g, "Show in folder", u, _linkRect, _hoverLink ? p.Text : p.TextSecondary, flags | TextFormatFlags.VerticalCenter);
+            var t = new Rectangle(_pictureRect.X + (_pictureRect.Width - _picture.Width) / 2, _pictureRect.Y + (_pictureRect.Height - _picture.Height) / 2, _picture.Width, _picture.Height);
+            var state = g.Save();
+            using (var clip = Ui.Rounded(_pictureRect, Px(6))) g.SetClip(clip);
+            using (var bg = new SolidBrush(p.Dark ? Color.FromArgb(0x1A, 0x1A, 0x1A) : Color.FromArgb(0xEE, 0xEE, 0xEE))) g.FillRectangle(bg, _pictureRect);
+            if (_o.Checkerboard)
+                using (var check = new HatchBrush(HatchStyle.LargeCheckerBoard, p.Dark ? Color.FromArgb(0x30, 0x30, 0x30) : Color.FromArgb(0xDD, 0xDD, 0xDD), Color.Transparent))
+                    g.FillRectangle(check, t);
+            g.DrawImage(_picture, t);
+            g.Restore(state);
+            int top = _pictureRect.Bottom + Px(10), pad = _pictureRect.X;
+            int right = _o.Link != null ? _linkRect.Left - Px(8) : Width - pad;
+            TextRenderer.DrawText(g, _title, titleFont, new Rectangle(pad, top, right - pad, titleFont.Height), kindColor ?? p.Text, line);
+            TextRenderer.DrawText(g, _detail, small, _detailRect, p.TextSecondary, line);
+        }
+        else
+        {
+            if (AppIcon != null)
+                using (var icon = AppIcon(_iconRect.Width)) g.DrawImage(icon, _iconRect);
+            if (kindColor is Color kc) // a small badge on the icon for warnings and errors
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float d = Px(12);
+                using var b = new SolidBrush(kc);
+                using var ring = new Pen(p.Card, Math.Max(1.5f, 2 * _s));
+                var r = new RectangleF(_iconRect.Right - d + Px(3), _iconRect.Bottom - d + Px(3), d, d);
+                g.FillEllipse(b, r);
+                g.DrawEllipse(ring, r);
+            }
+            int x = _detailRect.X;
+            TextRenderer.DrawText(g, _title, titleFont, new Rectangle(x, _iconRect.Y - Px(2), _closeRect.Left - x - Px(4), titleFont.Height), p.Text, line);
+            TextRenderer.DrawText(g, _detail, small, _detailRect, p.TextSecondary,
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+        }
+        if (_o.Link != null)
+        {
+            using var u = new Font(Theme.PixelFont(12 * _s), _hoverLink ? FontStyle.Underline : FontStyle.Regular);
+            TextRenderer.DrawText(g, _o.Link, u, _linkRect, _hoverLink ? p.Text : (_picture != null ? p.TextSecondary : p.Accent), line | TextFormatFlags.VerticalCenter);
         }
         if (_hover)
         {
-            if (_hoverClose) Ui.FillRounded(g, Color.FromArgb(200, 0, 0, 0), null, _closeRect, Px(4));
-            else Ui.FillRounded(g, Color.FromArgb(120, 0, 0, 0), null, _closeRect, Px(4));
+            Ui.FillRounded(g, Color.FromArgb(_hoverClose ? 200 : 120, 0, 0, 0), null, _closeRect, Px(4));
             using var pen = new Pen(Color.White, Math.Max(1, 1.5f * _s));
             int c = Px(7);
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -250,7 +280,13 @@ sealed class Toast : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _timer.Dispose(); _thumb.Dispose(); }
+        if (disposing) { _timer.Dispose(); _picture?.Dispose(); }
         base.Dispose(disposing);
     }
+
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr hmon, int type, out uint dpiX, out uint dpiY);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }

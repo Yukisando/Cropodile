@@ -285,7 +285,7 @@ if (args.Length > 1 && args[1] == "textpreview")
     {
         Theme.ForceDark = dark;
         Theme.Reload();
-        Toast.ShowText(img, text, "Text copied!", $"{text.Split(Environment.NewLine).Length} lines  ·  {TextGrab.Excerpt(text)}", new Rectangle(100, 100, 100, 100));
+        Toast.Show("Text copied!", $"{text.Split(Environment.NewLine).Length} lines  ·  {TextGrab.Excerpt(text)}", new ToastOptions { Picture = img, Checkerboard = true });
         for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(15); }
         var t = Toast.Current!;
         using var bmp = new Bitmap(t.Width, t.Height);
@@ -349,7 +349,8 @@ Theme.ForceDark = null;
 Theme.Reload();
 using (var shot = snap.Crop(Rectangle.FromLTRB(-1800, 200, 1201, 901)))
 {
-    Toast.Show(shot, @"C:\Users\natha\Pictures\Screenshots\firefox_65t96uufnH.png", "Snapped!", $"{shot.Width} × {shot.Height}  ·  Copied · firefox_65t96uufnH.png", new Rectangle(-2000, 300, 100, 100));
+    Toast.Show("Snapped!", $"{shot.Width} × {shot.Height}  ·  Copied · firefox_65t96uufnH.png",
+        new ToastOptions { Picture = shot, Checkerboard = true, Link = "Show in folder", Near = new Point(-1950, 350) });
     for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(15); }
     var t = Toast.Current!;
     var bmp = new Bitmap(t.Width, t.Height);

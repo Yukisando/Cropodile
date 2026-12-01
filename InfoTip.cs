@@ -166,7 +166,7 @@ static class InfoTip
             ShowInTaskbar = false;
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
-            Text = "Cropodile";
+            Text = Application.ProductName;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
             int pad = Px(12);
             var size = TextRenderer.MeasureText(_text, _font, new Size(Px(300), 0), Flags);
@@ -187,7 +187,7 @@ static class InfoTip
             get
             {
                 var cp = base.CreateParams;
-                cp.ExStyle |= (int)(Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE);
+                cp.ExStyle |= 0x80 | 0x08000000; // WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
                 cp.ClassStyle |= 0x20000; // CS_DROPSHADOW
                 return cp;
             }
@@ -197,15 +197,15 @@ static class InfoTip
         {
             base.OnHandleCreated(e);
             int round = 3; // DWMWCP_ROUNDSMALL
-            Native.DwmSetWindowAttribute(Handle, Native.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+            DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
             int dark = Theme.Current.Dark ? 1 : 0;
-            Native.DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
-            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, Native.SWP_NOACTIVATE);
+            DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+            SetWindowPos(Handle, new IntPtr(-1), Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, 0x10);
         }
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == Native.WM_DPICHANGED) { m.Result = IntPtr.Zero; return; }
+            if (m.Msg == 0x02E0) { m.Result = IntPtr.Zero; return; }
             if (m.Msg == 0x21) { m.Result = 3; return; } // WM_MOUSEACTIVATE: MA_NOACTIVATE
             base.WndProc(ref m);
         }
@@ -222,5 +222,8 @@ static class InfoTip
             int pad = Px(12);
             TextRenderer.DrawText(g, _text, _font, new Rectangle(pad, pad, Width - 2 * pad, Height - 2 * pad), p.Text, Flags);
         }
+
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     }
 }
