@@ -462,6 +462,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
             try { Output.CopyText(hex); }
             catch (Exception e) { problem = "Could not copy to the clipboard: " + e.Message; ShowError(problem); }
             if (_cfg.PlaySound) Output.PlaySnap();
+            if (ColorForm.TryUpdate(color)) return; // popup already open: it follows the new pick
             if (!_cfg.ShowToast) return;
             Toast.Show(problem == null ? $"{hex} copied!" : $"{hex}, not copied",
                 $"rgb({color.R}, {color.G}, {color.B})  ·  Click for more formats", new ToastOptions

@@ -10,7 +10,7 @@ sealed class ColorForm : Form
 {
     static ColorForm? _current;
 
-    readonly Color _origin;
+    Color _origin;
     readonly TableLayoutPanel _root;
     readonly PaletteStrip _strip;
     readonly LinkLabel _picked;
@@ -27,6 +27,18 @@ sealed class ColorForm : Form
         _current.Show();
         Native.SetForegroundWindow(_current.Handle);
         _current.Activate();
+    }
+
+    // A new grab while the window is open: show the new colour in it (strip reset to the middle) instead of
+    // making the user re-click the toast. Returns false when no window is open.
+    public static bool TryUpdate(Color color)
+    {
+        var f = _current;
+        if (f == null || f.IsDisposed) return false;
+        f._origin = Color.FromArgb(255, color.R, color.G, color.B);
+        f.Pick(0, copy: false);
+        f.Copy(0);
+        return true;
     }
 
     internal ColorForm(Color color)
