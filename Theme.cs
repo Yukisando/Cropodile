@@ -10,6 +10,7 @@ sealed record Palette(bool Dark, Color Window, Color Card, Color CardBorder, Col
 static class Theme
 {
     public static bool? ForceDark { get; set; } // previews
+    public static (Color light, Color dark)? ForceAccent { get; set; } // previews: coldsnap.fr shots keep one accent
     public static float RenderScale { get; set; } = 1; // previews: extra scale on top of the real DPI
 
     public static Palette Current { get; private set; } = Load();
@@ -36,7 +37,7 @@ static class Theme
     static Palette Load()
     {
         bool dark = ForceDark ?? IsSystemDark();
-        var (accentLight, accentDark) = Accent();
+        var (accentLight, accentDark) = ForceAccent ?? Accent();
         return dark
             ? new Palette(true, C(0x202020), C(0x2B2B2B), C(0x1D1D1D), C(0xFFFFFF), C(0xC8C8C8), C(0x787878),
                 C(0x373737), C(0x3D3D3D), C(0x323232), C(0x454545), C(0x9A9A9A), C(0x3A3A3A),

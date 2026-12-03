@@ -17,6 +17,7 @@
     <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
     <Compile Include="..\..\**\*.cs" Exclude="..\..\Program.cs;..\..\tests\**;..\..\tools\**;..\..\obj\**;..\..\bin\**" />
     <EmbeddedResource Include="..\..\Assets\Cropodile.ico" LogicalName="Cropodile.ico" />
+    <EmbeddedResource Include="..\..\Assets\icon-master.png" LogicalName="icon-master.png" />
     <EmbeddedResource Include="..\..\Assets\Cooldown-Regular.ttf" LogicalName="Cooldown-Regular.ttf" />
     <EmbeddedResource Include="..\..\Assets\Cooldown-SemiBold.ttf" LogicalName="Cooldown-SemiBold.ttf" />
   </ItemGroup>

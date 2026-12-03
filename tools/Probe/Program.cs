@@ -333,23 +333,62 @@ if (args.Length > 1 && args[1] == "site")
 {
     // coldsnap.fr pictures, nothing from the real screen: dotnet run --project tools/Probe -- <outDir> site <backdrop.png>
     // The backdrop is the coldsnap.fr homepage (headless Edge, 1920 x 1080). Writes settings-dark/light, color-window,
-    // color-picker (the picker over the backdrop) and color-toast (the toast in the backdrop's bottom-right corner).
+    // color-picker (the picker over the backdrop), color-toast and update-toast (cards in the backdrop's bottom-right corner).
     using var bg = new Bitmap(args[2]);
     var full = new Rectangle(Point.Empty, bg.Size);
     var stage = new Size(1152, 648);
+    Theme.ForceAccent = (Color.FromArgb(153, 246, 24), Color.FromArgb(62, 114, 4)); // the lime the site shots have used since 1.2
+    // Every window and card is drawn at the main screen's scale, then resized to 125 %, the scale of the shots since 1.2,
+    // so new pictures match the ones already on the site whatever the monitors run at.
+    const float site = 1.25f;
+    Bitmap Resize(Bitmap b, float scale)
+    {
+        var r = new Bitmap(Math.Max(1, (int)Math.Round(b.Width * scale)), Math.Max(1, (int)Math.Round(b.Height * scale)));
+        using var g = Graphics.FromImage(r);
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+        g.DrawImage(b, new Rectangle(Point.Empty, r.Size));
+        return r;
+    }
+    void SaveWindow(Form f, string name, int settle)
+    {
+        f.StartPosition = FormStartPosition.Manual;
+        f.Location = new Point(200, 150);
+        f.Show();
+        f.Location = new Point(200, 150); // on the main screen, whatever the form picked
+        for (int i = 0; i < settle; i++) { Application.DoEvents(); Thread.Sleep(15); } // toggles finish animating
+        using var bmp = new Bitmap(f.Width, f.Height);
+        f.DrawToBitmap(bmp, new Rectangle(Point.Empty, f.Size));
+        using var r = Resize(bmp, site * 96f / f.DeviceDpi);
+        r.Save(Path.Combine(outDir, name));
+        f.Close();
+    }
+    void SaveCard(string title, string detail, ToastOptions o, string name)
+    {
+        Toast.Show(title, detail, o);
+        for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(15); }
+        var t = Toast.Current!;
+        using var raw = new Bitmap(t.Width, t.Height);
+        t.DrawToBitmap(raw, new Rectangle(Point.Empty, t.Size));
+        using var toast = Resize(raw, site / Toast.ScaleAt());
+        using var scene = new Bitmap(stage.Width, stage.Height);
+        using var g = Graphics.FromImage(scene);
+        g.DrawImage(bg, new Rectangle(Point.Empty, stage), new Rectangle(bg.Width - stage.Width, bg.Height - stage.Height, stage.Width, stage.Height), GraphicsUnit.Pixel);
+        var pos = new Point(stage.Width - 24 - toast.Width, stage.Height - 25 - toast.Height);
+        for (int k = 14; k >= 1; k--) // soft shadow, like a real desktop's
+        {
+            using var sh = new SolidBrush(Color.FromArgb((int)(9 * (1 - k / 15f)) + 2, 0, 0, 0));
+            g.FillRectangle(sh, new Rectangle(pos.X - k, pos.Y - k + 4, toast.Width + 2 * k, toast.Height + 2 * k));
+        }
+        g.DrawImageUnscaled(toast, pos);
+        scene.Save(Path.Combine(outDir, name));
+        t.Close();
+    }
     foreach (var dark in new[] { false, true })
     {
         Theme.ForceDark = dark;
         Theme.Reload();
-        using var f = new SettingsForm(new SiteHost());
-        f.StartPosition = FormStartPosition.Manual;
-        f.Location = new Point(-2400, 100);
-        f.Show();
-        Application.DoEvents();
-        using var bmp = new Bitmap(f.Width, f.Height);
-        f.DrawToBitmap(bmp, new Rectangle(Point.Empty, f.Size));
-        bmp.Save(Path.Combine(outDir, dark ? "settings-dark.png" : "settings-light.png"));
-        f.Close();
+        SaveWindow(new SettingsForm(new SiteHost()), dark ? "settings-dark.png" : "settings-light.png", 40);
     }
     Theme.ForceDark = true;
     Theme.Reload();
@@ -366,30 +405,11 @@ if (args.Length > 1 && args[1] == "site")
         crop.Save(Path.Combine(outDir, "color-picker.png"));
     }
     var hex = ColorFormats.Hex(picked);
-    Toast.Show($"{hex} copied!", $"rgb({picked.R}, {picked.G}, {picked.B})  ·  Click for more formats", new ToastOptions { Picture = TrayApp.ColorSwatch(picked) });
-    for (int i = 0; i < 20; i++) { Application.DoEvents(); Thread.Sleep(15); }
-    var t = Toast.Current!;
-    using (var toast = new Bitmap(t.Width, t.Height))
-    using (var scene = new Bitmap(stage.Width, stage.Height))
-    {
-        t.DrawToBitmap(toast, new Rectangle(Point.Empty, t.Size));
-        using var g = Graphics.FromImage(scene);
-        g.DrawImage(bg, new Rectangle(Point.Empty, stage), new Rectangle(bg.Width - stage.Width, bg.Height - stage.Height, stage.Width, stage.Height), GraphicsUnit.Pixel);
-        g.DrawImageUnscaled(toast, stage.Width - 24 - toast.Width, stage.Height - 25 - toast.Height);
-        scene.Save(Path.Combine(outDir, "color-toast.png"));
-    }
-    t.Close();
-    using (var cf = new ColorForm(picked))
-    {
-        cf.StartPosition = FormStartPosition.Manual;
-        cf.Location = new Point(-2400, 100);
-        cf.Show();
-        for (int i = 0; i < 30; i++) { Application.DoEvents(); Thread.Sleep(15); }
-        using var bmp = new Bitmap(cf.Width, cf.Height);
-        cf.DrawToBitmap(bmp, new Rectangle(Point.Empty, cf.Size));
-        bmp.Save(Path.Combine(outDir, "color-window.png"));
-        cf.Close();
-    }
+    SaveCard($"{hex} copied!", $"rgb({picked.R}, {picked.G}, {picked.B})  ·  Click for more formats", new ToastOptions { Picture = TrayApp.ColorSwatch(picked) }, "color-toast.png");
+    // the "Update available!" card (same text as TrayApp.ShowUpdateAvailable)
+    using (var icon = Glyph.Render((int)(88 * Toast.ScaleAt())))
+        SaveCard("Update available!", $"Cropodile {AppVersion()}  ·  Click to update now", new ToastOptions { Picture = icon }, "update-toast.png");
+    SaveWindow(new ColorForm(picked), "color-window.png", 30);
     File.WriteAllText(Path.Combine(outDir, "picked.txt"), hex);
     return;
 }
@@ -456,6 +476,11 @@ using (var shot = snap.Crop(Rectangle.FromLTRB(-1800, 200, 1201, 901)))
     Save(bmp, "toast.png");
     t.Close();
 }
+
+// The app's own <Version> (Probe compiles the sources but has its own assembly version)
+static string AppVersion() =>
+    System.Xml.Linq.XDocument.Load(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "Cropodile.csproj"))
+        .Descendants("Version").First().Value;
 
 sealed class FakeHost : ISettingsHost
 {
