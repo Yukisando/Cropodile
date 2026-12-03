@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Writes Assets/Cropodile.ico and Assets/icon.png from Glyph.cs. Run: dotnet run, project tools/IconGen -->
+  <!-- Writes Assets/Cropodile.ico and Assets/icon.png from Glyph.cs (Assets/icon-master.png). Run: dotnet run, project tools/IconGen -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\Glyph.cs" />
+    <EmbeddedResource Include="..\..\Assets\icon-master.png" LogicalName="icon-master.png" />
   </ItemGroup>
 </Project>

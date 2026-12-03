@@ -20,7 +20,7 @@
     <Company>ColdSnap</Company>
     <Authors>ColdSnap</Authors>
     <Copyright>Copyright © ColdSnap</Copyright>
-    <Version>1.8.1</Version>
+    <Version>1.8.2</Version>
 
     <!-- No PDB, no local paths baked into the binary -->
     <DebugType>none</DebugType>
@@ -39,6 +39,7 @@
   <ItemGroup>
     <Compile Remove="tests/**;tools/**" />
     <EmbeddedResource Include="Assets\Cropodile.ico" LogicalName="Cropodile.ico" />
+    <EmbeddedResource Include="Assets\icon-master.png" LogicalName="icon-master.png" />
     <EmbeddedResource Include="Assets\Cooldown-Regular.ttf" LogicalName="Cooldown-Regular.ttf" />
     <EmbeddedResource Include="Assets\Cooldown-SemiBold.ttf" LogicalName="Cooldown-SemiBold.ttf" />
   </ItemGroup>
