@@ -37,7 +37,7 @@ build it yourself (see below).
 | **Ctrl+Print Screen** | All screens, as one image |
 | **Shift+Alt+R** | Record a clip (press again to stop) |
 | **Shift+Alt+T** | Grab text: the text in an area, copied to the clipboard |
-| **Shift+Alt+C** | Grab color: click a pixel, its hex (#RRGGBB) is copied |
+| **Shift+Alt+C** | Grab color: click a pixel, its hex (#RRGGBB) is copied (drag its preview to drop the hex) |
 
 Change any of them in Settings: press **Record**, then the keys you want (Print Screen and Win
 combinations work). Esc cancels, Backspace turns that hotkey off.
@@ -58,7 +58,8 @@ combinations work). Esc cancels, Backspace turns that hotkey off.
   app you captured, like ShareX: `firefox_65t96uufnH.png` (or just `65t96uufnH.png`);
 - a small preview pops up in the corner of that screen. **Click** it to open the image, **middle-click**
   to show it in its folder, **right-click** to delete the file at once (what you copied stays on the
-  clipboard). It waits while the pointer is on it;
+  clipboard). **Drag** it out to drop the file itself (a copy) into Explorer, Discord, a mail or any app
+  that takes files or images; a drop that takes it closes the preview. It waits while the pointer is on it;
 - a short snap sound plays.
 
 **Clips** (Shift+Alt+R):
@@ -89,7 +90,8 @@ combinations work). Esc cancels, Backspace turns that hotkey off.
 - small text is enlarged before reading, and apostrophes that OCR reads as a dot or with a space
   (`d'aujourd•hui`, `L' homme`, `it 's`) are put back;
 - the preview shows what was read. **Click** it to open the text in your default text editor,
-  **right-click** to take the text back off the clipboard. Middle-click does nothing.
+  **right-click** to take the text back off the clipboard, **drag** it into a text field or an editor to drop
+  the text there, as if pasted. Middle-click does nothing.
 
 Window captures cut out just the window (no shadow), with transparent rounded corners on
 Windows 11. When another window covers part of it, Cropodile asks the window to draw itself, so you
