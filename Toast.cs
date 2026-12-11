@@ -19,12 +19,14 @@ public sealed record ToastOptions
     public ToastKind Kind { get; init; } = ToastKind.Info;
     public int ShowMs { get; init; } = 5000;
     public Point? Near { get; init; }              // a screen point: the toast goes on that monitor (default: primary)
+    public Func<DataObject?>? Drag { get; init; }  // what a left-button drag out of the card carries (a file, text); none = no drag
 }
 
 // ColdSnap's toast (shared skeleton, from Cropodile): a small owner-drawn card in the corner of a monitor that never
 // takes focus, fades in, waits while the pointer is on it, then fades away. One at a time: a new one replaces it.
 // Two layouts: a card with a picture on top, or a compact notice (app icon, title, a few lines). Drawn at the scale of
 // the monitor it sits on, in the theme's colours and font. Set Toast.AppIcon once at startup for notices.
+// With ToastOptions.Drag, the card can be dragged out like a file icon: a drop that takes it closes the card.
 sealed class Toast : Form
 {
     const int FadeMs = 180;
@@ -43,6 +45,8 @@ sealed class Toast : Form
     int _titleH; // the title row: tall enough for descenders (Cooldown's p, g, y hang below Font.Height)
     long _shownAt, _fadeFrom;
     bool _hover, _hoverLink, _hoverClose, _closing;
+    Point _downAt;
+    bool _down, _dragging, _dragged; // left button held on the card / a drag is running / it ended, so the release is no click
 
     public static void Show(string title, string detail, ToastOptions? options = null)
     {
@@ -181,7 +185,7 @@ sealed class Toast : Form
             return;
         }
         if (Opacity < 1) Opacity = Math.Min(1, (now - _shownAt) / (double)FadeMs);
-        if (_hover) _shownAt = Math.Max(_shownAt, now - _o.ShowMs + 1500); // after leaving it, it stays a moment longer
+        if (_hover || _dragging) _shownAt = Math.Max(_shownAt, now - _o.ShowMs + 1500); // after leaving it, it stays a moment longer
         else if (now - _shownAt > _o.ShowMs) FadeOut();
     }
 
@@ -192,8 +196,21 @@ sealed class Toast : Form
         _fadeFrom = Environment.TickCount64;
     }
 
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        _dragged = false;
+        _down = e.Button == MouseButtons.Left && _o.Drag != null && !_closeRect.Contains(e.Location)
+            && !(_o.Link != null && _linkRect.Contains(e.Location));
+        _downAt = e.Location;
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
+        if (_down && (MouseButtons & MouseButtons.Left) != 0)
+        {
+            var d = SystemInformation.DragSize;
+            if (Math.Abs(e.X - _downAt.X) > d.Width / 2 || Math.Abs(e.Y - _downAt.Y) > d.Height / 2) { StartDrag(); return; }
+        }
         bool link = _o.Link != null && _linkRect.Contains(e.Location), close = _closeRect.Contains(e.Location);
         if (!_hover || link != _hoverLink || close != _hoverClose) { _hover = true; _hoverLink = link; _hoverClose = close; Invalidate(); }
         Cursor = link || close || _o.Click != null ? Cursors.Hand : Cursors.Default;
@@ -202,8 +219,51 @@ sealed class Toast : Form
 
     protected override void OnMouseLeave(EventArgs e) { _hover = _hoverLink = _hoverClose = false; Invalidate(); }
 
+    // Drags what the card holds out of it (the drag shows the picture under the pointer). A drop that took it
+    // closes the card, like using it; Esc or a drop nowhere leaves it up.
+    void StartDrag()
+    {
+        _down = false;
+        DataObject? data;
+        try { data = _o.Drag?.Invoke(); } catch { data = null; }
+        if (data == null) return;
+        _dragging = _dragged = true;
+        if (_closing) { _closing = false; Opacity = 1; }
+        using var image = DragImage(out var offset);
+        DragDropEffects done;
+        try { done = DoDragDrop(data, DragDropEffects.Copy, image, offset, false); }
+        catch { done = DragDropEffects.None; }
+        _dragging = false;
+        if (done != DragDropEffects.None) Close();
+        else { _hover = ClientRectangle.Contains(PointToClient(MousePosition)); Invalidate(); }
+    }
+
+    // The card's picture (or the app icon), at most ~140 px across, held by its middle.
+    Bitmap? DragImage(out Point offset)
+    {
+        offset = Point.Empty;
+        Bitmap? source = _picture;
+        Bitmap? icon = source == null && AppIcon != null ? AppIcon(Px(48)) : null;
+        source ??= icon;
+        if (source == null) return null;
+        float fit = Math.Min(1f, Px(140) / (float)Math.Max(source.Width, source.Height));
+        var size = new Size(Math.Max(1, (int)(source.Width * fit)), Math.Max(1, (int)(source.Height * fit)));
+        var bmp = new Bitmap(size.Width, size.Height);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(source, new Rectangle(Point.Empty, size));
+        }
+        icon?.Dispose();
+        offset = new Point(size.Width / 2, size.Height / 2);
+        return bmp;
+    }
+
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        _down = false;
+        if (_dragged) { _dragged = false; return; } // the end of a drag, not a click
         if (_closeRect.Contains(e.Location)) { Close(); return; }
         Action? action = e.Button switch
         {

@@ -206,7 +206,8 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     static Point Center(Rectangle r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
 
     // A capture's preview card on the capture's monitor: click opens the file, middle-click shows it in its folder,
-    // right-click deletes it at once, no confirmation (Nathan's spec; the clipboard keeps the capture).
+    // right-click deletes it at once, no confirmation (Nathan's spec; the clipboard keeps the capture). Dragging it out
+    // drops the file (a copy) wherever it lands: Explorer, Discord, a mail.
     static ToastOptions FileCard(Bitmap picture, string? path, Rectangle bounds) => new()
     {
         Picture = picture,
@@ -217,10 +218,11 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         RightClick = path == null ? null : () => Output.DeleteKeepingClipboard(path),
         Link = path == null ? null : "Show in folder",
         LinkClick = path == null ? null : () => Output.ShowInFolder(path),
+        Drag = path == null ? null : () => File.Exists(path) ? Output.FileDragData(path) : null,
     };
 
     // Grab text's preview: click opens the text in the default editor, right-click takes it off the clipboard (only if
-    // unchanged), middle-click does nothing.
+    // unchanged), middle-click does nothing. Dragging it out drops the text, as if pasted there.
     static ToastOptions TextCard(Bitmap picture, string? text, Rectangle bounds) => new()
     {
         Picture = picture,
@@ -228,6 +230,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         Near = Center(bounds),
         Click = text == null ? null : () => Output.Open(Output.SaveTempText(text)),
         RightClick = text == null ? null : () => Output.ClearTextIfOurs(text),
+        Drag = text == null ? null : () => Output.TextDragData(text),
     };
 
     // Menu clicks run after the menu has closed, so it is not in the picture.
@@ -440,7 +443,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     // ---- color grab ----
 
     // Hotkey, then the screen freezes (not dimmed) with the magnifier; a click copies that pixel's colour as #RRGGBB.
-    // The toast's left click opens every format (ColorForm); any other click just closes it.
+    // The toast's left click opens every format (ColorForm); any other click just closes it; dragging it drops the hex.
     async Task GrabColor()
     {
         if (_busy || _record != null) return;
@@ -472,6 +475,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
                     Click = () => ColorForm.ShowFor(color),
                     RightClick = () => { },
                     MiddleClick = () => { },
+                    Drag = () => Output.TextDragData(hex), // the hex lands where it is dropped
                 });
         }
         catch (Exception e) { ShowError("Color grab failed: " + e.Message); }

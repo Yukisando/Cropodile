@@ -109,6 +109,37 @@ static class Output
         Clipboard.SetDataObject(data, true, 10, 100);
     }
 
+    // ---- what a preview card carries when it is dragged out ----
+
+    // A capture's file, dropped as a copy (Explorer, Discord, a mail, a chat). A PNG also carries its pixels, for
+    // apps that take an image but no file (Paint, some editors). The file is read into memory so it is never locked.
+    public static DataObject FileDragData(string path)
+    {
+        var data = new DataObject();
+        data.SetFileDropList([path]);
+        data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1))); // DROPEFFECT_COPY
+        if (string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(path);
+                data.SetData("PNG", false, new MemoryStream(bytes));
+                data.SetImage(new Bitmap(new MemoryStream(bytes)));
+            }
+            catch { } // the file alone still drops
+        }
+        return data;
+    }
+
+    // Text (text grab, a colour's hex): dropped into a text field or an editor, it lands as if pasted.
+    public static DataObject TextDragData(string text)
+    {
+        var data = new DataObject();
+        data.SetText(text, TextDataFormat.UnicodeText);
+        data.SetText(text, TextDataFormat.Text);
+        return data;
+    }
+
     // Removes a capture's file. If the clipboard holds that file (clips are copied as a file), the file moves into
     // Cropodile's temp folder instead and the clipboard is pointed there, so pasting keeps working; temp files go
     // after a day. Screenshots are on the clipboard as image data, so their file is simply deleted.
