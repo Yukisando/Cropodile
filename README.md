@@ -59,7 +59,9 @@ combinations work). Esc cancels, Backspace turns that hotkey off.
 - a small preview pops up in the corner of that screen. **Click** it to open the image, **middle-click**
   to show it in its folder, **right-click** to delete the file at once (what you copied stays on the
   clipboard). **Drag** it out to drop the file itself (a copy) into Explorer, Discord, a mail or any app
-  that takes files or images; a drop that takes it closes the preview. It waits while the pointer is on it;
+  that takes files or images. What you drag is a little object that follows the pointer (a photo print, a paper note
+  for text, a blob of paint for a colour) and gets a green **+** over a place that takes it; a drop that takes it
+  closes the preview, otherwise it flies back into it. It waits while the pointer is on it;
 - a short snap sound plays.
 
 **Clips** (Shift+Alt+R):
