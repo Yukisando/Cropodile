@@ -20,13 +20,19 @@ public sealed record ToastOptions
     public int ShowMs { get; init; } = 5000;
     public Point? Near { get; init; }              // a screen point: the toast goes on that monitor (default: primary)
     public Func<DataObject?>? Drag { get; init; }  // what a left-button drag out of the card carries (a file, text); none = no drag
+    // Copy for files (never move the user's capture); text also allows Move, since editors and text fields want to
+    // move dragged text and would otherwise show the "no" cursor while still taking the drop.
+    public DragDropEffects DragEffects { get; init; } = DragDropEffects.Copy;
+    public Func<float, Bitmap>? DragLook { get; init; } // what follows the pointer, at a display scale; none = the picture as a photo
+    public bool DragVideo { get; init; }           // the photo look gets a play button (a clip)
 }
 
 // ColdSnap's toast (shared skeleton, from Cropodile): a small owner-drawn card in the corner of a monitor that never
 // takes focus, fades in, waits while the pointer is on it, then fades away. One at a time: a new one replaces it.
 // Two layouts: a card with a picture on top, or a compact notice (app icon, title, a few lines). Drawn at the scale of
 // the monitor it sits on, in the theme's colours and font. Set Toast.AppIcon once at startup for notices.
-// With ToastOptions.Drag, the card can be dragged out like a file icon: a drop that takes it closes the card.
+// With ToastOptions.Drag, the card can be dragged out: its content lifts off as a little object (DragGhost) that
+// follows the pointer; a drop that takes it poofs and the card fades, otherwise it flies back into the card.
 sealed class Toast : Form
 {
     const int FadeMs = 180;
@@ -47,6 +53,8 @@ sealed class Toast : Form
     bool _hover, _hoverLink, _hoverClose, _closing;
     Point _downAt;
     bool _down, _dragging, _dragged; // left button held on the card / a drag is running / it ended, so the release is no click
+    bool _lifted;                    // the picture is out on the pointer: the card shows an empty slot
+    DragGhost? _ghost;
 
     public static void Show(string title, string detail, ToastOptions? options = null)
     {
@@ -219,8 +227,8 @@ sealed class Toast : Form
 
     protected override void OnMouseLeave(EventArgs e) { _hover = _hoverLink = _hoverClose = false; Invalidate(); }
 
-    // Drags what the card holds out of it (the drag shows the picture under the pointer). A drop that took it
-    // closes the card, like using it; Esc or a drop nowhere leaves it up.
+    // Lifts what the card holds out of it: the look springs from the card to the pointer and follows it. A drop that
+    // took it poofs and the card fades out, like using it; Esc or a drop nowhere sends it back into the card.
     void StartDrag()
     {
         _down = false;
@@ -229,35 +237,49 @@ sealed class Toast : Form
         if (data == null) return;
         _dragging = _dragged = true;
         if (_closing) { _closing = false; Opacity = 1; }
-        using var image = DragImage(out var offset);
+        StartGhost();
         DragDropEffects done;
-        try { done = DoDragDrop(data, DragDropEffects.Copy, image, offset, false); }
+        try { done = DoDragDrop(data, _o.DragEffects); }
         catch { done = DragDropEffects.None; }
         _dragging = false;
-        if (done != DragDropEffects.None) Close();
-        else { _hover = ClientRectangle.Contains(PointToClient(MousePosition)); Invalidate(); }
+        var ghost = _ghost;
+        _ghost = null;
+        if (done != DragDropEffects.None)
+        {
+            ghost?.Poof();
+            FadeOut();
+            return;
+        }
+        Opacity = 1;
+        if (ghost == null) { _lifted = false; Invalidate(); return; }
+        ghost.GoHome(() => { if (!IsDisposed) { _lifted = false; Invalidate(); } });
     }
 
-    // The card's picture (or the app icon), at most ~140 px across, held by its middle.
-    Bitmap? DragImage(out Point offset)
+    void StartGhost()
     {
-        offset = Point.Empty;
-        Bitmap? source = _picture;
-        Bitmap? icon = source == null && AppIcon != null ? AppIcon(Px(48)) : null;
-        source ??= icon;
-        if (source == null) return null;
-        float fit = Math.Min(1f, Px(140) / (float)Math.Max(source.Width, source.Height));
-        var size = new Size(Math.Max(1, (int)(source.Width * fit)), Math.Max(1, (int)(source.Height * fit)));
-        var bmp = new Bitmap(size.Width, size.Height);
-        using (var g = Graphics.FromImage(bmp))
+        try
         {
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.DrawImage(source, new Rectangle(Point.Empty, size));
+            Bitmap? look = _o.DragLook?.Invoke(_s) ?? (_picture != null ? DragGhost.PhotoLook(_picture, _s, _o.DragVideo) : null);
+            if (look == null) return;
+            var from = _picture != null ? _pictureRect : _iconRect;
+            // held where it was grabbed (kept off the very edge, so the pointer stays on the object)
+            float fx = Math.Clamp((_downAt.X - from.X) / (float)Math.Max(1, from.Width), 0.2f, 0.8f);
+            float fy = Math.Clamp((_downAt.Y - from.Y) / (float)Math.Max(1, from.Height), 0.2f, 0.8f);
+            _ghost = new DragGhost(look, _s, new Point((int)(look.Width * fx), (int)(look.Height * fy)), RectangleToScreen(from));
+            _ghost.Start();
+            _lifted = _picture != null;
+            Opacity = 0.75;
+            Invalidate();
         }
-        icon?.Dispose();
-        offset = new Point(size.Width / 2, size.Height / 2);
-        return bmp;
+        catch { _ghost = null; }
+    }
+
+    // While dragging: a plain arrow, never the "no" cursor (the look says whether the place takes it, with its badge).
+    protected override void OnGiveFeedback(GiveFeedbackEventArgs e)
+    {
+        e.UseDefaultCursors = false;
+        Cursor.Current = Cursors.Default;
+        _ghost?.SetAccepting(e.Effect != DragDropEffects.None);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -295,11 +317,23 @@ sealed class Toast : Form
             var state = g.Save();
             using (var clip = Ui.Rounded(_pictureRect, Px(6))) g.SetClip(clip);
             using (var bg = new SolidBrush(p.Dark ? Color.FromArgb(0x1A, 0x1A, 0x1A) : Color.FromArgb(0xEE, 0xEE, 0xEE))) g.FillRectangle(bg, _pictureRect);
-            if (_o.Checkerboard)
-                using (var check = new HatchBrush(HatchStyle.LargeCheckerBoard, p.Dark ? Color.FromArgb(0x30, 0x30, 0x30) : Color.FromArgb(0xDD, 0xDD, 0xDD), Color.Transparent))
-                    g.FillRectangle(check, t);
-            g.DrawImage(_picture, t);
-            g.Restore(state);
+            if (_lifted) // the picture is out on the pointer: an empty slot waits for it
+            {
+                g.Restore(state);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using var slot = Ui.Rounded(RectangleF.Inflate(_pictureRect, -Px(1), -Px(1)), Px(6));
+                using var dash = new Pen(Theme.Blend(p.TextSecondary, p.Card, 0.5f), Math.Max(1.5f, 1.5f * _s)) { DashStyle = DashStyle.Dash };
+                using (var fill = new SolidBrush(p.Card)) g.FillPath(fill, slot);
+                g.DrawPath(dash, slot);
+            }
+            else
+            {
+                if (_o.Checkerboard)
+                    using (var check = new HatchBrush(HatchStyle.LargeCheckerBoard, p.Dark ? Color.FromArgb(0x30, 0x30, 0x30) : Color.FromArgb(0xDD, 0xDD, 0xDD), Color.Transparent))
+                        g.FillRectangle(check, t);
+                g.DrawImage(_picture, t);
+                g.Restore(state);
+            }
             int top = _pictureRect.Bottom + Px(10), pad = _pictureRect.X;
             int right = _o.Link != null ? _linkRect.Left - Px(8) : Width - pad;
             TextRenderer.DrawText(g, _title, titleFont, new Rectangle(pad, top, right - pad, _titleH), kindColor ?? p.Text, line);

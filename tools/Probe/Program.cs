@@ -5,6 +5,118 @@ using Cropodile.Capture;
 // Writes picker-*.png (the overlay for a few pointer/drag states on the real screens), settings-*.png and toast.png.
 ApplicationConfiguration.Initialize();
 var outDir = args[0];
+if (args.Length > 1 && args[1] == "dragtest")
+{
+    // A real drag (moves the mouse ~2 s): a text card dragged into a window that, like Notepad, wants to MOVE text.
+    // Writes dragtest-*.png frames around the path and prints what was dropped.
+    // dotnet run --project tools/Probe -- <outDir> dragtest [cancel]   (cancel: Esc mid-drag, the look flies home)
+    // Drop targets need an STA thread, which the top-level Main is not.
+    var log = Path.Combine(outDir, "dragtest.log");
+    var sta = new Thread(() => { try { DragTest(); } catch (Exception e) { File.AppendAllText(log, e + "\n"); } });
+    sta.SetApartmentState(ApartmentState.STA);
+    sta.Start();
+    sta.Join();
+    return;
+void DragTest()
+{
+    var wa = Screen.PrimaryScreen!.WorkingArea;
+    string? dropped = null;
+    var effects = new List<DragDropEffects>();
+    var target = new Form { Text = "drop here", StartPosition = FormStartPosition.Manual, AllowDrop = true, TopMost = true,
+        Bounds = new Rectangle(wa.Right - 900, wa.Bottom - 700, 420, 300), BackColor = Color.LightYellow };
+    target.DragEnter += (_, e) => e.Effect = (e.AllowedEffect & DragDropEffects.Move) != 0 ? DragDropEffects.Move : DragDropEffects.None;
+    target.DragOver += (_, e) => { e.Effect = (e.AllowedEffect & DragDropEffects.Move) != 0 ? DragDropEffects.Move : DragDropEffects.None; effects.Add(e.Effect); };
+    target.DragDrop += (_, e) => dropped = e.Data?.GetData(DataFormats.UnicodeText) as string;
+    var home = Cursor.Position;
+    Application.ThreadException += (_, e) => File.AppendAllText(log, e.Exception + "\n");
+    target.Shown += async (_, _) =>
+    {
+      try
+      {
+        const string text = "Bonjour le monde\nsecond line";
+        Toast.Show("Text copied!", "2 lines", new ToastOptions
+        {
+            Picture = Glyph.Render(200), ShowMs = 20000,
+            Drag = () => Output.TextDragData(text), DragEffects = DragDropEffects.Copy | DragDropEffects.Move,
+            DragLook = sc => DragGhost.NoteLook(text, sc),
+        });
+        await Task.Delay(500);
+        var card = Toast.Current!.Bounds;
+        var from = new Point(card.X + card.Width / 2, card.Y + card.Height / 3);
+        var to = new Point(target.Bounds.X + 200, target.Bounds.Y + 160);
+        var shotArea = Rectangle.Union(card, target.Bounds);
+        shotArea.Inflate(150, 150);
+        int frame = 0;
+        void Shot()
+        {
+            using var b = new Bitmap(shotArea.Width, shotArea.Height);
+            using (var g = Graphics.FromImage(b)) ProbeInput.Grab(g, shotArea); // CAPTUREBLT: layered windows included
+            b.Save(Path.Combine(outDir, $"dragtest-{frame++}.png"));
+        }
+        Cursor.Position = from;
+        await Task.Delay(100);
+        ProbeInput.Left(true);
+        for (int i = 1; i <= 40; i++)
+        {
+            float t = i / 40f;
+            Cursor.Position = new Point((int)(from.X + (to.X - from.X) * t), (int)(from.Y + (to.Y - from.Y) * t));
+            await Task.Delay(25);
+            if (i is 8 or 20 or 40) Shot();
+        }
+        await Task.Delay(300);
+        Shot();
+        if (args.Length > 2 && args[2] == "cancel") { ProbeInput.Esc(); await Task.Delay(120); Shot(); await Task.Delay(500); }
+        ProbeInput.Left(false);
+        await Task.Delay(400);
+        Shot();
+        Cursor.Position = home;
+        File.AppendAllText(log, $"dropped: {(dropped == null ? "nothing" : dropped.Replace("\n", " / "))}\n");
+        File.AppendAllText(log, $"target said: {string.Join(",", effects.Distinct())}\n");
+        File.AppendAllText(log, $"card still open: {Toast.Current != null}\n");
+      }
+      catch (Exception e) { File.AppendAllText(log, e + "\n"); }
+      finally { ProbeInput.Left(false); Cursor.Position = home; target.Close(); }
+    };
+    Application.Run(target);
+}
+}
+if (args.Length > 1 && args[1] == "draglooks")
+{
+    // What follows the pointer when a toast is dragged out, light and dark, resting and over a place that takes it:
+    // dotnet run --project tools/Probe -- <outDir> draglooks [shot.png]
+    using var shot = args.Length > 2 ? new Bitmap(args[2]) : Glyph.Render(400);
+    const float s = 1.5f;
+    foreach (var dark in new[] { false, true })
+    {
+        Theme.ForceDark = dark;
+        Theme.Reload();
+        var looks = new (string, Bitmap)[]
+        {
+            ("photo", DragGhost.PhotoLook(shot, s, false)),
+            ("clip", DragGhost.PhotoLook(shot, s, true)),
+            ("note", DragGhost.NoteLook("L'homme d'aujourd'hui dit qu'il\nn'y a rien à voir ici.\nThird line of grabbed text\nfourth\nfifth line that is cut", s)),
+            ("blob", DragGhost.BlobLook(Color.FromArgb(0xFF, 0x6F, 0x59), "#FF6F59", s)),
+        };
+        int cell = looks.Max(l => DragGhost.CanvasFor(l.Item2, s));
+        using var sheet = new Bitmap(cell * 3, cell * looks.Length);
+        using (var g = Graphics.FromImage(sheet))
+        {
+            g.Clear(dark ? Color.FromArgb(0x20, 0x20, 0x20) : Color.FromArgb(0xE9, 0xEC, 0xEF));
+            for (int i = 0; i < looks.Length; i++)
+            {
+                var look = looks[i].Item2;
+                int c = DragGhost.CanvasFor(look, s);
+                (float angle, float scale, float badge)[] states = [(0, 1, 0), (-9, 0.94f, 0), (6, 1.08f, 1)];
+                for (int j = 0; j < states.Length; j++)
+                    using (var f = DragGhost.Compose(look, c, states[j].angle, states[j].scale, states[j].badge, s))
+                        g.DrawImage(f, j * cell + (cell - c) / 2, i * cell + (cell - c) / 2);
+            }
+        }
+        sheet.Save(Path.Combine(outDir, dark ? "draglooks-dark.png" : "draglooks-light.png"));
+        foreach (var l in looks) l.Item2.Dispose();
+    }
+    return;
+}
 if (args.Length > 1 && args[1] == "delete")
 {
     // Output.DeleteKeepingClipboard: a file on the clipboard moves to temp (clipboard follows), any other file is deleted.
@@ -539,4 +651,22 @@ sealed class SiteHost : ISettingsHost
 static class Ext
 {
     public static T Also<T>(this T t, Action<T> a) { a(t); return t; }
+}
+
+
+static class ProbeInput
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+    public static void Left(bool down) => mouse_event(down ? 0x0002u : 0x0004u, 0, 0, 0, UIntPtr.Zero);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    public static void Esc() { keybd_event(0x1B, 0, 0, UIntPtr.Zero); keybd_event(0x1B, 0, 2, UIntPtr.Zero); }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
+    public static void Grab(Graphics g, Rectangle r)
+    {
+        IntPtr screen = GetDC(IntPtr.Zero), dst = g.GetHdc();
+        try { BitBlt(dst, 0, 0, r.Width, r.Height, screen, r.X, r.Y, 0x00CC0020 | 0x40000000); }
+        finally { g.ReleaseHdc(dst); ReleaseDC(IntPtr.Zero, screen); }
+    }
 }

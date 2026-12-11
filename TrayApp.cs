@@ -219,6 +219,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         Link = path == null ? null : "Show in folder",
         LinkClick = path == null ? null : () => Output.ShowInFolder(path),
         Drag = path == null ? null : () => File.Exists(path) ? Output.FileDragData(path) : null,
+        DragVideo = path?.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) == true,
     };
 
     // Grab text's preview: click opens the text in the default editor, right-click takes it off the clipboard (only if
@@ -231,6 +232,8 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         Click = text == null ? null : () => Output.Open(Output.SaveTempText(text)),
         RightClick = text == null ? null : () => Output.ClearTextIfOurs(text),
         Drag = text == null ? null : () => Output.TextDragData(text),
+        DragEffects = DragDropEffects.Copy | DragDropEffects.Move,
+        DragLook = text == null ? null : s => DragGhost.NoteLook(text, s),
     };
 
     // Menu clicks run after the menu has closed, so it is not in the picture.
@@ -476,6 +479,8 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
                     RightClick = () => { },
                     MiddleClick = () => { },
                     Drag = () => Output.TextDragData(hex), // the hex lands where it is dropped
+                    DragEffects = DragDropEffects.Copy | DragDropEffects.Move,
+                    DragLook = s => DragGhost.BlobLook(color, hex, s),
                 });
         }
         catch (Exception e) { ShowError("Color grab failed: " + e.Message); }
