@@ -136,6 +136,7 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
         _recordProc = RecordHook;
         _hotkeys = new HotkeyWindow(OnHotkey);
         RegisterHotkeys();
+        Autostart.Repair();
         _autostartOn = Autostart.IsEnabled();
         UpdateUi();
 
@@ -636,6 +637,17 @@ sealed class TrayApp : ApplicationContext, ISettingsHost
     }
 
     public void OpenFolder() => Output.OpenFolder(_cfg.Folder);
+
+    bool _uninstalling;
+
+    public void Uninstall()
+    {
+        if (_uninstalling) return;
+        _uninstalling = true;
+        var err = Uninstaller.Run();
+        if (err != null) { _uninstalling = false; ShowError(err); _autostartOn = Autostart.IsEnabled(); UpdateUi(); return; }
+        Quit();
+    }
 
     // ---- updates ----
 

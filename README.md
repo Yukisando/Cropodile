@@ -116,6 +116,17 @@ until the next start. A new version also shows an **Update available!** card: cl
 The only thing Cropodile sends anywhere is that request for the latest release (with a
 `Cropodile/x.y.z` user agent). Screenshots never leave your PC.
 
+## Move or uninstall
+
+**Moving `Cropodile.exe`** is fine: quit it from the tray first, move it, start it from its new place.
+Your settings stay (they live in `%APPDATA%`, not next to the exe). If **Start with Windows** was on,
+the new copy points it at its new place by itself the first time it runs.
+
+**Uninstall**: Settings > Advanced settings > Uninstall > **Uninstall...**, then **Remove Cropodile**.
+It removes the Start with Windows entry, `%APPDATA%\Cropodile` (settings), `%TEMP%\Cropodile`, and
+`Cropodile.exe` itself (with any `.new` / `.old` update leftovers), then closes. Your screenshots and
+clips stay where they are. Cropodile writes nothing else to your PC.
+
 ## Config
 
 `%APPDATA%\Cropodile\config.json`, created on first run:

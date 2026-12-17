@@ -26,6 +26,7 @@ interface ISettingsHost
     UpdateInfo Updates { get; }
     Task CheckForUpdates(bool quiet = false);
     Task InstallUpdate();
+    void Uninstall();
 }
 
 sealed class SettingsForm : Form
@@ -37,7 +38,8 @@ sealed class SettingsForm : Form
     readonly Dictionary<CaptureMode, Pill> _keys = [];
     readonly Dictionary<CaptureMode, ModernButton> _records = [];
     readonly Label _hotkeyHint, _updateHint;
-    readonly ModernButton _updateButton;
+    readonly ModernButton _updateButton, _uninstallButton;
+    readonly TableLayoutPanel _uninstallConfirm;
     readonly InputBox _folder = new();
     readonly ToggleSwitch _copy = new() { AccessibleName = "Copy to the clipboard" }, _save = new() { AccessibleName = "Save to the folder" },
         _prefix = new() { AccessibleName = "Start file names with the app's name" }, _toast = new() { AccessibleName = "Show a preview" },
@@ -204,6 +206,32 @@ sealed class SettingsForm : Form
         _updateHint = Lbl("", Theme.Caption, true, Inner, new Padding(0, 8, 0, 0));
         Span(updates, _updateHint, 1);
         Section(advRight, "Updates", updates, first: true);
+
+        // Uninstall: one click shows what goes and what stays, a second (red) click does it.
+        var remove = new Card();
+        var removeLabel = Lbl("Remove Cropodile from this PC", Theme.Body, false, 0, Padding.Empty);
+        removeLabel.Anchor = AnchorStyles.Left;
+        _uninstallButton = MakeButton("Uninstall...", false, (_, _) => ShowUninstallConfirm(true));
+        remove.Controls.Add(removeLabel, 0, 0);
+        remove.Controls.Add(_uninstallButton, 1, 0);
+        _uninstallConfirm = Column();
+        _uninstallConfirm.Margin = new Padding(0, 10, 0, 0);
+        _uninstallConfirm.Visible = false;
+        _uninstallConfirm.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        _uninstallConfirm.Controls.Add(Lbl(
+            "Removes Start with Windows, your Cropodile settings, its temp files and Cropodile.exe itself, then closes. " +
+            $"Your screenshots and clips in {_app.Folder} stay.", Theme.Caption, true, Inner, Padding.Empty));
+        var confirmRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0, 10, 0, 0), Anchor = AnchorStyles.Right };
+        var cancel = MakeButton("Cancel", false, (_, _) => ShowUninstallConfirm(false));
+        cancel.Margin = Padding.Empty;
+        var confirm = MakeButton("Remove Cropodile", false, (_, _) => _app.Uninstall());
+        confirm.Danger = true;
+        confirm.AccessibleName = "Remove Cropodile now";
+        confirmRow.Controls.Add(cancel);
+        confirmRow.Controls.Add(confirm);
+        _uninstallConfirm.Controls.Add(confirmRow);
+        Span(remove, _uninstallConfirm, 1);
+        Section(advRight, "Uninstall", remove);
 
         _advanced = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = Padding.Empty, Visible = false };
         _advanced.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -395,6 +423,13 @@ sealed class SettingsForm : Form
         _advanced.Visible = show;
         _advancedToggle.Text = show ? "Hide advanced settings ▴" : "Advanced settings ▾";
         RefreshBadge();
+    }
+
+    void ShowUninstallConfirm(bool show)
+    {
+        _uninstallConfirm.Visible = show;
+        _uninstallButton.Visible = !show;
+        if (show) _uninstallConfirm.Controls[1].Controls[0].Focus(); // Cancel, so Enter does not remove it by accident
     }
 
     void RefreshBadge()

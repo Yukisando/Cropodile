@@ -525,6 +525,28 @@ if (args.Length > 1 && args[1] == "site")
     File.WriteAllText(Path.Combine(outDir, "picked.txt"), hex);
     return;
 }
+if (args.Length > 1 && args[1] == "uninstall")
+{
+    // dotnet run --project tools/Probe -- <outDir> uninstall: Settings with Advanced open and the uninstall confirm shown
+    foreach (var dark in new[] { false, true })
+    {
+        Theme.ForceDark = dark;
+        Theme.Reload();
+        using var f = new SettingsForm(new FakeHost());
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        f.StartPosition = FormStartPosition.Manual;
+        f.Location = new Point(-4000, 100);
+        f.Show();
+        typeof(SettingsForm).GetMethod("ShowAdvanced", flags)!.Invoke(f, [true]);
+        typeof(SettingsForm).GetMethod("ShowUninstallConfirm", flags)!.Invoke(f, [true]);
+        for (int i = 0; i < 5; i++) Application.DoEvents();
+        using var bmp = new Bitmap(f.Width, f.Height);
+        f.DrawToBitmap(bmp, new Rectangle(Point.Empty, f.Size));
+        bmp.Save(Path.Combine(outDir, dark ? "uninstall-dark.png" : "uninstall-light.png"));
+        f.Close();
+    }
+    return;
+}
 if (args.Length > 1 && args[1] == "audio")
 {
     var lines = new List<string> { $"main {Thread.CurrentThread.GetApartmentState()}: {(LoopbackAudio.TryOpen() is { } a1 ? "ok " + a1.Format : LoopbackAudio.LastError)}" };
@@ -619,6 +641,7 @@ sealed class FakeHost : ISettingsHost
     public UpdateInfo Updates => new(null, false, false, 0, true, null);
     public Task CheckForUpdates(bool quiet = false) => Task.CompletedTask;
     public Task InstallUpdate() => Task.CompletedTask;
+    public void Uninstall() { }
 }
 
 sealed class SiteHost : ISettingsHost
@@ -646,6 +669,7 @@ sealed class SiteHost : ISettingsHost
     public UpdateInfo Updates => new(null, false, false, 0, true, null);
     public Task CheckForUpdates(bool quiet = false) => Task.CompletedTask;
     public Task InstallUpdate() => Task.CompletedTask;
+    public void Uninstall() { }
 }
 
 static class Ext
