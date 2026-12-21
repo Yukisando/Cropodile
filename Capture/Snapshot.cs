@@ -38,11 +38,35 @@ public sealed class Snapshot : IDisposable
             {
                 var bmp = new Bitmap(layout.Bounds.Width, layout.Bounds.Height, PixelFormat.Format32bppRgb);
                 var d = bmp.LockBits(new Rectangle(Point.Empty, bmp.Size), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-                try { gpu.Grab(d.Scan0, d.Stride); return Unlock(bmp, d); }
-                catch { bmp.UnlockBits(d); bmp.Dispose(); }
+                try
+                {
+                    gpu.Grab(d.Scan0, d.Stride);
+                    var missing = gpu.Missing.ToHashSet();
+                    var black = layout.Monitors.Where(m => missing.Contains(m) || AllBlack(d, layout.ToImage(m.Bounds))).ToList();
+                    Unlock(bmp, d);
+                    // A monitor the GPU path gave nothing (or pure black) for is grabbed with GDI instead: a little
+                    // washed out on an HDR screen, but never a black screenshot.
+                    if (black.Count > 0) using (var g = Graphics.FromImage(bmp))
+                        foreach (var m in black)
+                            using (var part = Grab(m.Bounds)) g.DrawImageUnscaled(part, layout.ToImage(m.Bounds).Location);
+                    return bmp;
+                }
+                catch { try { bmp.UnlockBits(d); } catch { } bmp.Dispose(); }
             }
         }
         return Grab(layout.Bounds);
+    }
+
+    // Every pixel of a 48x48 grid over r is pure black (the GPU path drew nothing there).
+    static unsafe bool AllBlack(BitmapData d, Rectangle r)
+    {
+        for (int j = 0; j < 48; j++)
+        {
+            byte* row = (byte*)d.Scan0 + (long)(r.Y + (int)((j + 0.5) * r.Height / 48)) * d.Stride;
+            for (int i = 0; i < 48; i++)
+                if ((*(uint*)(row + (r.X + (int)((i + 0.5) * r.Width / 48)) * 4) & 0xFFFFFF) != 0) return false;
+        }
+        return true;
     }
 
     static Bitmap Unlock(Bitmap bmp, BitmapData d)

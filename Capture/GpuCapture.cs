@@ -79,7 +79,12 @@ public sealed class GpuCapture : IDisposable
     readonly ID3D11SamplerState _sampler;
     readonly ID3D11Buffer _constants;
 
+    const int FirstFrameMs = 1000;
+
     public Size Size => _size;
+
+    // Monitors that gave no picture in the last Grab: their part of the frame is black.
+    public IEnumerable<Monitor> Missing => _sources.Where(s => !s.HasFrame).Select(s => s.Monitor);
     public bool AnyHdr => _sources.Any(s => s.Hdr);
     public string Describe() => string.Join("; ", _sources.Select(s => $"{s.Monitor.Device} hdr={s.Hdr} white={80 / s.WhiteScale:0} nits"));
 
@@ -167,7 +172,18 @@ public sealed class GpuCapture : IDisposable
     // none yet), renders the frame and copies it into dst (BGRA, top-down, dstStride bytes per row).
     public void Grab(IntPtr dst, int dstStride, int timeoutMs = 0)
     {
-        foreach (var s in _sources) Acquire(s, s.HasFrame ? timeoutMs : Math.Max(timeoutMs, 500));
+        foreach (var s in _sources) if (s.HasFrame) Acquire(s, timeoutMs);
+        // A monitor with no picture yet would come out black. Windows resets duplication after a popup, a UAC prompt or
+        // a full-screen switch ("access lost"), and a fresh one can wait for the next redraw: retry until a deadline.
+        long deadline = Environment.TickCount64 + Math.Max(timeoutMs, FirstFrameMs);
+        foreach (var s in _sources)
+            while (!s.HasFrame)
+            {
+                long left = deadline - Environment.TickCount64;
+                if (left <= 0) break;
+                Acquire(s, (int)Math.Min(left, 100));
+                if (!s.HasFrame && s.Dup == null) Thread.Sleep(20); // duplication refused for now: try again shortly
+            }
         _ctx.OMSetRenderTargets(_rtv);
         _ctx.ClearRenderTargetView(_rtv, new Color4(0, 0, 0, 1));
         _ctx.VSSetShader(_vs);
